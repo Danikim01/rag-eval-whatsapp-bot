@@ -1,0 +1,16 @@
+modelo,color,talle,unidades,precio,categoria,descripcion,foto_url
+Remera básica,rojo,S,12,4500,remeras,Remera de algodón cuello redondo,https://example.com/fotos/remera-basica-rojo.jpg
+Remera básica,rojo,M,0,4500,remeras,Remera de algodón cuello redondo,https://example.com/fotos/remera-basica-rojo.jpg
+Remera básica,rojo,L,8,4500,remeras,Remera de algodón cuello redondo,https://example.com/fotos/remera-basica-rojo.jpg
+Remera básica,azul,M,20,4500,remeras,Remera de algodón cuello redondo,https://example.com/fotos/remera-basica-azul.jpg
+Remera básica,azul,L,15,4500,remeras,Remera de algodón cuello redondo,https://example.com/fotos/remera-basica-azul.jpg
+Remera básica,negro,M,30,4500,remeras,Remera de algodón cuello redondo,
+Remera oversize,blanco,M,10,6200,remeras,Remera holgada de algodón peinado,https://example.com/fotos/remera-oversize-blanco.jpg
+Remera oversize,negro,L,5,6200,remeras,Remera holgada de algodón peinado,https://example.com/fotos/remera-oversize-negro.jpg
+Jean recto,azul,40,14,18500,pantalones,Jean recto tiro medio,https://example.com/fotos/jean-recto-azul.jpg
+Jean recto,azul,42,9,18500,pantalones,Jean recto tiro medio,https://example.com/fotos/jean-recto-azul.jpg
+Jean recto,negro,40,6,18500,pantalones,Jean recto tiro medio,https://example.com/fotos/jean-recto-negro.jpg
+Buzo canguro,gris,M,18,15800,buzos,Buzo con capucha y bolsillo,https://example.com/fotos/buzo-canguro-gris.jpg
+Buzo canguro,gris,L,11,15800,buzos,Buzo con capucha y bolsillo,https://example.com/fotos/buzo-canguro-gris.jpg
+Buzo canguro,negro,L,7,15800,buzos,Buzo con capucha y bolsillo,
+Campera rompeviento,verde,M,4,22000,camperas,Campera liviana impermeable,https://example.com/fotos/campera-verde.jpg
