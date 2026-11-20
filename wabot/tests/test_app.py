@@ -5,7 +5,7 @@ import logging
 
 from fastapi.testclient import TestClient
 
-from sistar.respuesta import Respuesta
+from business.respuesta import Respuesta
 from wabot import app as app_module
 from wabot.config import Settings
 from wabot.store import MessageStore

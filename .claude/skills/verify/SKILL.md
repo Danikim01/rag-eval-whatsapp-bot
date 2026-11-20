@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Verify the wabot WhatsApp webhook (FastAPI plus the sistar RAG on Ollama) by driving an isolated offline instance with signed Meta-shaped POSTs and reading the captured replies. Use before claiming any wabot or sistar change works.
+description: Verify the wabot WhatsApp webhook (FastAPI plus the business RAG on Ollama) by driving an isolated offline instance with signed Meta-shaped POSTs and reading the captured replies. Use before claiming any wabot or business change works.
 ---
 
 # Verify wabot

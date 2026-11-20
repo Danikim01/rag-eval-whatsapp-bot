@@ -1,4 +1,6 @@
 import os
+
+from business.tenant import load_tenant
 from dataclasses import dataclass
 
 from dotenv import load_dotenv
@@ -34,7 +36,7 @@ class Settings:
             access_token=os.environ["WA_ACCESS_TOKEN"],
             phone_number_id=os.environ["WA_PHONE_NUMBER_ID"],
             graph_api_version=os.environ.get("WA_GRAPH_API_VERSION", "v23.0"),
-            db_path=os.environ.get("WABOT_DB_PATH", "data/wabot.db"),
+            db_path=os.environ.get("WABOT_DB_PATH") or str(load_tenant().db_path),
             owner_phone_number=owner,
             admin_phone_numbers=frozenset(admins | {owner}),
         )

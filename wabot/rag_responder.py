@@ -3,15 +3,16 @@ from datetime import date
 
 import chromadb
 
-from sistar.agent.provider import build_tool_provider
-from sistar.agent.fotos_enviadas import FotosEnviadas
-from sistar.bot import reply
-from sistar.catalogo.fotos import FotosSheet
-from sistar.catalogo.sheet import ENV_URL, SheetCatalogo
-from sistar.loader import Chunk
-from sistar.llm import build_embedder, build_generator
-from sistar.rag import Retriever
-from sistar.respuesta import Respuesta
+from business.agent.provider import build_tool_provider
+from business.agent.fotos_enviadas import FotosEnviadas
+from business.bot import reply
+from business.catalogo.fotos import FotosSheet
+from business.catalogo.sheet import ENV_URL, SheetCatalogo
+from business.loader import Chunk
+from business.llm import build_embedder, build_generator
+from business.rag import Retriever
+from business.respuesta import Respuesta
+from business.tenant import load_tenant
 from wabot.orders import OrderStore
 
 
@@ -37,7 +38,7 @@ def build_responder(owner_number: str, orders: OrderStore | None = None):
     catalogo = SheetCatalogo.from_env() if os.environ.get(ENV_URL) else None
     fotos = FotosSheet.from_env()
     enviadas = FotosEnviadas.desde_env()
-    retriever = Retriever(chromadb.EphemeralClient(), build_embedder(), "sistar", _chunks(catalogo))
+    retriever = Retriever(chromadb.EphemeralClient(), build_embedder(), load_tenant().id, _chunks(catalogo))
 
     def respond(text: str, history: list[tuple[str, str]], conversation: str) -> Respuesta:
         return reply(text, history, owner_number, retriever, generate, today=today, provider=provider, catalogo=catalogo, conversation_id=conversation, fotos=fotos, enviadas=enviadas, orders=orders)

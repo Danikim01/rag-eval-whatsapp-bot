@@ -5,6 +5,7 @@ __pycache__/
 *.gguf
 *.pth
 data/
+tenants/*/data/
 chroma_data*/
 verify-evidence/
 *.egg-info/

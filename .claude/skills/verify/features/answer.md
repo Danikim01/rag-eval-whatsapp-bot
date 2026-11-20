@@ -2,7 +2,7 @@
 
 ## Sub-features
 - Greeting reply listing what the bot can help with.
-- Catalog answers from the Sistar catalog through the RAG retriever and tools.
+- Catalog answers from the tenant catalog through the RAG retriever and tools.
 
 ## How to get to it (user POV)
 The customer sends "Hola" or asks about a Sistar garment on WhatsApp.

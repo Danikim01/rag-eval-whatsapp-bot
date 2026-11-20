@@ -19,7 +19,7 @@ dependencies = [
 dev = ["pytest"]
 
 [tool.setuptools]
-packages = ["sistar", "sistar.agent", "wabot", "groundtruth"]
+packages = ["business", "business.agent", "business.catalogo", "wabot", "groundtruth"]
 
 [tool.pytest.ini_options]
-testpaths = ["sistar", "wabot"]
+testpaths = ["business", "wabot"]

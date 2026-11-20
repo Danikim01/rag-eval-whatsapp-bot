@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from sistar.respuesta import Imagen
+from business.respuesta import Imagen
 from wabot.media_fetch import Descargada, fetch_image
 
 log = logging.getLogger("wabot")

@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
 
-from sistar.respuesta import Imagen, Respuesta
+from business.respuesta import Imagen, Respuesta
 from wabot.stock import StockSync
 from wabot.admin import HELP_TEXT, handle_command, parse_command
 from wabot.config import Settings
@@ -19,7 +19,7 @@ from wabot.notifier import GraphOwnerSender, Notifier, OwnerSender
 from wabot.orders import OrderStore
 from wabot.store import MessageStore
 from wabot.sweeper import SWEEP_INTERVAL_SECONDS, run_sweeper
-from sistar.triage import text_only_message
+from business.triage import text_only_message
 from wabot.whatsapp import (
     InboundText,
     InboundUnsupported,

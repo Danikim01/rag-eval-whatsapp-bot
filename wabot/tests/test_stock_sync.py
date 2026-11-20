@@ -2,8 +2,8 @@ import asyncio
 
 import pytest
 
-from sistar.catalogo.fuente import FuenteNoDisponible, Variante
-from sistar.catalogo.memoria import CatalogoMemoria
+from business.catalogo.fuente import FuenteNoDisponible, Variante
+from business.catalogo.memoria import CatalogoMemoria
 from wabot.admin import Command, handle_command
 from wabot.notifier import Notifier
 from wabot.orders import OrderStore, PedidoItem

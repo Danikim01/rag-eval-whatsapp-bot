@@ -20,7 +20,7 @@ Copy `wabot/.env.example` to `.env` and fill in the values. Never commit `.env`.
 | `OWNER_PHONE_NUMBER` | yes | none | Digits only. Target of the `wa.me` handoff link. |
 | `ADMIN_PHONE_NUMBERS` | no | empty | Comma-separated digits. Numbers allowed to approve or reject orders, in addition to `OWNER_PHONE_NUMBER`. Their messages never reach the LLM. |
 | `WA_GRAPH_API_VERSION` | no | `v23.0` | Graph API version in the send URL. |
-| `WABOT_DB_PATH` | no | `data/wabot.db` | SQLite file for the message inbox and history. |
+| `WABOT_DB_PATH` | no | `tenants/<TENANT>/data/wabot.db` | SQLite file for the message inbox and history. |
 | `DOMAIN` | Docker only | none | Public host name that Caddy serves. |
 
 The pipeline reads `LLM_PROVIDER` (`ollama`, `openai`, `anthropic`), `LLM_MODEL`, `EMBED_PROVIDER` (`ollama`, `openai`), `EMBED_MODEL`, and `OLLAMA_URL`.

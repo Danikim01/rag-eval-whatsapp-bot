@@ -6,10 +6,11 @@ from datetime import datetime
 
 import drive
 
-from sistar.agent.tools_listado import DEFAULT_WEB_URL, LISTADO_CLOSING
-from sistar.catalogo.sheet import normalizar, parse_csv
+from business.agent.tools_listado import LISTADO_CLOSING
+from business.tenant import load_tenant
+from business.catalogo.sheet import normalizar, parse_csv
 
-CSV_PATH = drive.ROOT / "data" / "catalogo_sistar.csv"
+CSV_PATH = load_tenant().catalogo_csv
 SETTLE_SECONDS = 4
 VARIANTES = parse_csv(CSV_PATH.read_text(encoding="utf-8"))
 MODELOS = {normalizar(v.modelo) for v in VARIANTES}
@@ -33,7 +34,7 @@ def _catalogo(texto: str, imgs: int) -> bool:
         imgs == 0
         and len(_lineas_modelo(texto)) == len(MODELOS)
         and all(c in texto for c in CATEGORIAS)
-        and DEFAULT_WEB_URL in texto
+        and load_tenant().web_url in texto
         and texto.endswith(LISTADO_CLOSING)
         and _sin_inventos(texto)
     )
@@ -45,7 +46,7 @@ def _polleras(texto: str, imgs: int) -> bool:
     return (
         imgs == 0
         and {normalizar(l.split(" - $")[0]) for l in lineas} == esperadas
-        and DEFAULT_WEB_URL in texto
+        and load_tenant().web_url in texto
         and texto.endswith(LISTADO_CLOSING)
     )
 

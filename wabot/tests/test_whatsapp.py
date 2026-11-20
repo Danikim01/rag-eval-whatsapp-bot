@@ -3,7 +3,7 @@ import json
 
 import httpx
 
-from sistar.respuesta import Imagen
+from business.respuesta import Imagen
 from wabot.media_fetch import Descargada
 from wabot.whatsapp import MEDIA_CACHE_SECONDS, make_graph_image_sender, make_graph_typing_sender
 

@@ -1,13 +1,13 @@
 import os
 
-from sistar.catalogo.fuente import FuenteCatalogo, FuenteNoDisponible, ItemStock
+from business.catalogo.fuente import FuenteCatalogo, FuenteNoDisponible, ItemStock
 from wabot.orders import OrderStore, Pedido
 
 ENV_SWITCH = "STOCK_DECREMENT"
 
 
 def build_stock(orders: OrderStore) -> "StockSync":
-    from sistar.catalogo.sheet import ENV_URL, SheetCatalogo
+    from business.catalogo.sheet import ENV_URL, SheetCatalogo
 
     fuente = SheetCatalogo.from_env() if os.environ.get(ENV_URL) else None
     return StockSync(fuente, orders, stock_enabled())

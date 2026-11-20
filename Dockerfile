@@ -5,7 +5,8 @@ ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 WABOT_DB_PATH=/data/wabot.db
 WORKDIR /app
 
 COPY pyproject.toml README.md LICENSE ./
-COPY sistar ./sistar
+COPY business ./business
+COPY tenants ./tenants
 COPY wabot ./wabot
 COPY groundtruth ./groundtruth
 RUN pip install --default-timeout=60 --retries=5 -e .
