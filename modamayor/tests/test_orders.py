@@ -101,3 +101,39 @@ def test_persiste_entre_instancias(tmp_path):
     path = str(tmp_path / "orders.db")
     pedido = OrderStore(path).crear_borrador("111", items(), 6000, ahora=100)
     assert OrderStore(path).get(pedido.id) == pedido
+
+
+def test_pendientes_sin_avisar_y_marcar(store):
+    a = store.crear_borrador("111", items(), 6000, ahora=100)
+    b = store.crear_borrador("222", items(), 7000, ahora=100)
+    assert store.pendientes_sin_avisar("111") == []
+    store.confirmar(a.id, ahora=100)
+    store.confirmar(b.id, ahora=100)
+    assert [p.id for p in store.pendientes_sin_avisar("111")] == [a.id]
+    assert {p.id for p in store.pendientes_sin_avisar()} == {a.id, b.id}
+    assert store.marcar_avisado(a.id, ahora=200) is True
+    assert store.marcar_avisado(a.id, ahora=300) is False
+    assert [p.id for p in store.pendientes_sin_avisar()] == [b.id]
+
+
+def test_resuelto_no_se_vuelve_a_avisar(store):
+    pedido = store.crear_borrador("111", items(), 6000, ahora=100)
+    store.confirmar(pedido.id, ahora=100)
+    store.aprobar(pedido.id)
+    assert store.pendientes_sin_avisar() == []
+
+
+def test_migra_base_existente_sin_columna(tmp_path):
+    import sqlite3
+
+    path = str(tmp_path / "old.db")
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE pedidos (id INTEGER PRIMARY KEY AUTOINCREMENT, wa_id TEXT NOT NULL, items TEXT NOT NULL, "
+        "total INTEGER NOT NULL, estado TEXT NOT NULL, reemplaza_a INTEGER, creado_en REAL NOT NULL, "
+        "recordado_en REAL, vence_en REAL)"
+    )
+    conn.commit()
+    conn.close()
+    pedido = OrderStore(path).crear_borrador("111", items(), 6000, ahora=100)
+    assert OrderStore(path).get(pedido.id) == pedido

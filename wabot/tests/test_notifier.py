@@ -1,0 +1,109 @@
+import asyncio
+
+import pytest
+
+from wabot.notifier import Notifier, format_detail, format_total
+from wabot.orders import Pedido, PedidoItem
+
+OWNER = "5491125255035"
+NOW = 1_000_000.0
+
+
+class FakeSender:
+    def __init__(self, fail: bool = False):
+        self.fail = fail
+        self.calls: list[tuple] = []
+
+    async def text(self, to, body):
+        self._record(("text", to, body))
+
+    async def buttons(self, to, body, buttons):
+        self._record(("buttons", to, body, buttons))
+
+    async def template(self, to, name, params, button_payloads):
+        self._record(("template", to, name, params, button_payloads))
+
+    def _record(self, call):
+        if self.fail:
+            raise RuntimeError("boom")
+        self.calls.append(call)
+
+
+def pedido(id=12, total=185400):
+    items = [
+        PedidoItem(modelo="Remera lisa negra curva", color="", talle="S-XL", cantidad=2, precio=1000),
+        PedidoItem(modelo="Jean mom", color="azul", talle="T38", cantidad=5, precio=2000),
+    ]
+    return Pedido(id, "5491100000000", items, total, "pendiente", None, 0.0, None, None)
+
+
+def notifier(sender, owner_seen, client_seen=None):
+    seen = {OWNER: owner_seen, "5491100000000": client_seen}
+    return Notifier(sender, OWNER, lambda wa: seen.get(wa), lambda: NOW)
+
+
+def test_format_total_uses_dots():
+    assert format_total(185400) == "185.400"
+    assert format_total(950) == "950"
+    assert format_total(1234567) == "1.234.567"
+
+
+def test_format_detail_joins_items():
+    assert format_detail(pedido().items) == "Remera lisa negra curva S-XL x2; Jean mom azul T38 x5"
+
+
+def test_owner_in_window_gets_buttons_with_text_fallback():
+    sender = FakeSender()
+    assert asyncio.run(notifier(sender, NOW - 3600).notify_owner(pedido(), "Ana")) is True
+    kind, to, body, buttons = sender.calls[0]
+    assert kind == "buttons" and to == OWNER
+    assert buttons == [("aprobar:12", "Aprobar"), ("rechazar:12", "Rechazar")]
+    assert "12" in body and "185.400" in body and "aprobar 12" in body and "rechazar 12" in body
+
+
+@pytest.mark.parametrize("seen", [None, NOW - 24 * 3600 - 1])
+def test_owner_outside_window_gets_template(seen):
+    sender = FakeSender()
+    assert asyncio.run(notifier(sender, seen).notify_owner(pedido(), "Ana")) is True
+    kind, to, name, params, payloads = sender.calls[0]
+    assert (kind, to, name) == ("template", OWNER, "borrador_pendiente")
+    assert params == ["12", "Ana", "Remera lisa negra curva S-XL x2; Jean mom azul T38 x5", "185.400"]
+    assert payloads == ["aprobar:12", "rechazar:12"]
+
+
+def test_owner_send_failure_returns_false():
+    assert asyncio.run(notifier(FakeSender(fail=True), NOW).notify_owner(pedido(), "Ana")) is False
+
+
+def test_client_approved_in_window_is_text():
+    sender = FakeSender()
+    assert asyncio.run(notifier(sender, None, NOW - 10).notify_client(pedido(), True, "", "Ana")) is True
+    kind, to, body = sender.calls[0]
+    assert kind == "text" and to == "5491100000000" and "12" in body and "185.400" in body
+
+
+def test_client_approved_outside_window_is_template():
+    sender = FakeSender()
+    asyncio.run(notifier(sender, None, None).notify_client(pedido(), True, "", "Ana"))
+    kind, to, name, params, payloads = sender.calls[0]
+    assert name == "pedido_aprobado"
+    assert params == ["Ana", "12", "Remera lisa negra curva S-XL x2; Jean mom azul T38 x5", "185.400"]
+    assert payloads == []
+
+
+def test_client_rejected_outside_window_is_template_with_reason():
+    sender = FakeSender()
+    asyncio.run(notifier(sender, None, None).notify_client(pedido(), False, "sin stock", "Ana"))
+    kind, to, name, params, payloads = sender.calls[0]
+    assert name == "pedido_no_confirmado"
+    assert params == ["Ana", "12", "sin stock"]
+
+
+def test_client_rejected_in_window_is_text_with_reason():
+    sender = FakeSender()
+    asyncio.run(notifier(sender, None, NOW - 5).notify_client(pedido(), False, "sin stock", "Ana"))
+    assert "sin stock" in sender.calls[0][2]
+
+
+def test_client_send_failure_returns_false():
+    assert asyncio.run(notifier(FakeSender(fail=True), None, None).notify_client(pedido(), True, "", "Ana")) is False

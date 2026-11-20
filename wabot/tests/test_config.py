@@ -12,7 +12,7 @@ BASE = {
 
 def set_env(monkeypatch, **extra):
     monkeypatch.setattr("wabot.config.load_dotenv", lambda: None)
-    for k in ("OWNER_PHONE_NUMBER", "WABOT_DB_PATH"):
+    for k in ("OWNER_PHONE_NUMBER", "WABOT_DB_PATH", "ADMIN_PHONE_NUMBERS"):
         monkeypatch.delenv(k, raising=False)
     for k, v in {**BASE, **extra}.items():
         monkeypatch.setenv(k, v)
@@ -32,4 +32,22 @@ def test_owner_number_is_required(monkeypatch):
 def test_owner_number_must_be_digits(monkeypatch):
     set_env(monkeypatch, OWNER_PHONE_NUMBER="+54 9 11 1234-5678")
     with pytest.raises(RuntimeError, match="digits"):
+        Settings.from_env()
+
+
+def test_admins_default_to_owner_only(monkeypatch):
+    set_env(monkeypatch, OWNER_PHONE_NUMBER="5491112345678")
+    assert Settings.from_env().admin_phone_numbers == frozenset({"5491112345678"})
+
+
+def test_admins_csv_always_includes_owner(monkeypatch):
+    set_env(monkeypatch, OWNER_PHONE_NUMBER="5491112345678", ADMIN_PHONE_NUMBERS="5491100000001, 5491100000002,")
+    assert Settings.from_env().admin_phone_numbers == frozenset(
+        {"5491112345678", "5491100000001", "5491100000002"}
+    )
+
+
+def test_admins_must_be_digits(monkeypatch):
+    set_env(monkeypatch, OWNER_PHONE_NUMBER="5491112345678", ADMIN_PHONE_NUMBERS="5491100000001,abc")
+    with pytest.raises(RuntimeError, match="ADMIN_PHONE_NUMBERS"):
         Settings.from_env()

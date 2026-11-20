@@ -1,0 +1,187 @@
+import logging
+
+from fastapi.testclient import TestClient
+
+from modamayor.respuesta import Respuesta
+from wabot import app as app_module
+from wabot.app import anon
+from wabot.config import Settings
+from wabot.orders import OrderStore, PedidoItem
+from wabot.store import MessageStore
+from wabot.tests.test_app import NOW, FakeClock, payload, post, text
+from wabot.tests.test_notifier import FakeSender
+
+OWNER = "5491125255035"
+CLIENT = "5491111111111"
+
+
+def button(message_id, sender, button_id, timestamp=None):
+    message = {
+        "from": sender,
+        "id": message_id,
+        "type": "interactive",
+        "interactive": {"type": "button_reply", "button_reply": {"id": button_id, "title": "x"}},
+    }
+    if timestamp is not None:
+        message["timestamp"] = str(int(timestamp))
+    return message
+
+
+def build(tmp_path, responder=None, owner_sender=None):
+    db = str(tmp_path / "a.db")
+    settings = Settings("v", "s", "tok", "PNID", "v0.0", db, OWNER, frozenset({OWNER}))
+    sent = []
+    responded = []
+
+    async def sender(to, body):
+        sent.append((to, body))
+
+    def default_responder(q, h, c):
+        responded.append((q, c))
+        return Respuesta("buenas")
+
+    owner_sender = owner_sender or FakeSender()
+    app = app_module.create_app(
+        settings,
+        sender=sender,
+        store=MessageStore(db),
+        responder=responder or default_responder,
+        owner_sender=owner_sender,
+        orders=OrderStore(db),
+        clock=FakeClock(),
+    )
+    return TestClient(app), OrderStore(db), sent, responded, owner_sender
+
+
+def pendiente(orders, wa=CLIENT):
+    p = orders.crear_borrador(wa, [PedidoItem(modelo="Remera", color="Negro", talle="M", cantidad=6, precio=1000)], 6000)
+    orders.confirmar(p.id)
+    return p
+
+
+def test_admin_text_never_reaches_the_responder(tmp_path):
+    client, orders, sent, responded, _ = build(tmp_path)
+    post(client, payload(text("a1", sender=OWNER, timestamp=NOW, body="hola")))
+    assert responded == []
+    assert sent and sent[0][0] == OWNER and "aprobar" in sent[0][1]
+
+
+def test_admin_text_command_approves_and_notifies_client(tmp_path):
+    client, orders, sent, responded, owner_sender = build(tmp_path)
+    p = pendiente(orders)
+    post(client, payload(text("a2", sender=OWNER, timestamp=NOW, body=f"aprobar {p.id}")))
+    assert orders.get(p.id).estado == "aprobado"
+    assert responded == []
+    assert any(c[0] in ("text", "template") and c[1] == CLIENT for c in owner_sender.calls)
+
+
+def test_admin_button_reply_rejects(tmp_path):
+    client, orders, sent, _, owner_sender = build(tmp_path)
+    p = pendiente(orders)
+    post(client, payload(button("b1", OWNER, f"rechazar:{p.id}", NOW)))
+    assert orders.get(p.id).estado == "rechazado"
+    assert any(c[1] == CLIENT for c in owner_sender.calls)
+
+
+def test_second_tap_says_ya_resuelto_and_resends_nothing(tmp_path):
+    client, orders, sent, _, owner_sender = build(tmp_path)
+    p = pendiente(orders)
+    post(client, payload(button("b1", OWNER, f"aprobar:{p.id}", NOW)))
+    before = len(owner_sender.calls)
+    post(client, payload(button("b2", OWNER, f"rechazar:{p.id}", NOW)))
+    assert len(owner_sender.calls) == before
+    assert orders.get(p.id).estado == "aprobado"
+    assert "ya resuelto" in sent[-1][1].lower()
+
+
+def test_duplicate_button_message_id_is_processed_once(tmp_path):
+    client, orders, sent, _, owner_sender = build(tmp_path)
+    p = pendiente(orders)
+    post(client, payload(button("b1", OWNER, f"aprobar:{p.id}", NOW)))
+    post(client, payload(button("b1", OWNER, f"aprobar:{p.id}", NOW)))
+    assert len(sent) == 1
+
+
+def test_forged_button_from_client_changes_nothing(tmp_path):
+    client, orders, sent, responded, owner_sender = build(tmp_path)
+    p = pendiente(orders)
+    post(client, payload(button("f1", CLIENT, f"aprobar:{p.id}", NOW)))
+    assert orders.get(p.id).estado == "pendiente"
+    assert sent == []
+
+
+def test_client_typing_aprobar_is_an_ordinary_message(tmp_path):
+    client, orders, sent, responded, _ = build(tmp_path)
+    p = pendiente(orders)
+    post(client, payload(text("c1", sender=CLIENT, timestamp=NOW, body=f"aprobar {p.id}")))
+    assert orders.get(p.id).estado == "pendiente"
+    assert responded == [(f"aprobar {p.id}", CLIENT)]
+
+
+def test_confirmation_notifies_owner_with_buttons_in_window(tmp_path):
+    db_orders = {}
+
+    def responder(q, h, c):
+        orders = db_orders["o"]
+        p = orders.crear_borrador(c, [PedidoItem(modelo="Remera", color="Negro", talle="M", cantidad=6, precio=1000)], 6000)
+        orders.confirmar(p.id)
+        return Respuesta("listo")
+
+    client, orders, sent, _, owner_sender = build(tmp_path, responder=responder)
+    db_orders["o"] = orders
+    post(client, payload(text("o0", sender=OWNER, timestamp=NOW, body="hola")))
+    owner_sender.calls.clear()
+    post(client, payload(text("c1", sender=CLIENT, timestamp=NOW, body="sí")))
+    kinds = [c for c in owner_sender.calls if c[1] == OWNER]
+    assert len(kinds) == 1 and kinds[0][0] == "buttons"
+    assert orders.pendientes_sin_avisar() == []
+
+
+def test_confirmation_outside_window_uses_template(tmp_path):
+    def responder(q, h, c):
+        p = orders_ref["o"].crear_borrador(c, [PedidoItem(modelo="R", color="N", talle="M", cantidad=1, precio=1)], 1)
+        orders_ref["o"].confirmar(p.id)
+        return Respuesta("listo")
+
+    orders_ref = {}
+    client, orders, sent, _, owner_sender = build(tmp_path, responder=responder)
+    orders_ref["o"] = orders
+    post(client, payload(text("c1", sender=CLIENT, timestamp=NOW, body="sí")))
+    call = [c for c in owner_sender.calls if c[1] == OWNER][0]
+    assert call[0] == "template" and call[2] == "borrador_pendiente"
+
+
+def test_failed_owner_notice_keeps_order_pendiente_and_retries(tmp_path):
+    orders_ref = {}
+
+    def responder(q, h, c):
+        if "p" not in orders_ref:
+            orders_ref["p"] = pendiente(orders_ref["o"], c)
+        return Respuesta("listo")
+
+    owner_sender = FakeSender(fail=True)
+    client, orders, sent, _, owner_sender = build(tmp_path, responder=responder, owner_sender=owner_sender)
+    orders_ref["o"] = orders
+    post(client, payload(text("c1", sender=CLIENT, timestamp=NOW, body="sí")))
+    p = orders_ref["p"]
+    assert orders.get(p.id).estado == "pendiente"
+    assert len(orders.pendientes_sin_avisar()) == 1
+    owner_sender.fail = False
+    post(client, payload(text("c2", sender=CLIENT, timestamp=NOW, body="hola")))
+    assert orders.pendientes_sin_avisar() == []
+    assert any(c[1] == OWNER for c in owner_sender.calls)
+
+
+def test_admin_logs_are_anonymized(tmp_path, caplog):
+    client, *_ = build(tmp_path)
+    with caplog.at_level(logging.INFO, logger="wabot"):
+        post(client, payload(text("a9", sender=OWNER, timestamp=NOW, body="hola")))
+        post(client, payload(button("b9", OWNER, "aprobar:1", NOW)))
+    assert OWNER not in caplog.text
+    assert anon(OWNER) in caplog.text
+
+
+def test_inbound_updates_last_inbound(tmp_path):
+    client, orders, *_ = build(tmp_path)
+    post(client, payload(text("c1", sender=CLIENT, timestamp=NOW, body="hola")))
+    assert MessageStore(str(tmp_path / "a.db")).last_inbound(CLIENT) == NOW

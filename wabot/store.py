@@ -35,6 +35,9 @@ class MessageStore:
                 "attempts INTEGER NOT NULL DEFAULT 0, "
                 "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
             )
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS last_inbound (wa_id TEXT PRIMARY KEY, ts REAL NOT NULL)"
+            )
             self._conn.commit()
 
     def ping(self) -> None:
@@ -88,6 +91,20 @@ class MessageStore:
                 "SELECT message_id, wa_id, text FROM inbox WHERE status = 'pending' ORDER BY seq"
             ).fetchall()
         return [(m, w, t) for m, w, t in rows]
+
+    def touch_inbound(self, wa_id: str, ts: float) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO last_inbound (wa_id, ts) VALUES (?, ?) "
+                "ON CONFLICT(wa_id) DO UPDATE SET ts = MAX(ts, excluded.ts)",
+                (wa_id, ts),
+            )
+            self._conn.commit()
+
+    def last_inbound(self, wa_id: str) -> float | None:
+        with self._lock:
+            row = self._conn.execute("SELECT ts FROM last_inbound WHERE wa_id = ?", (wa_id,)).fetchone()
+        return row[0] if row else None
 
     def is_done(self, message_id: str) -> bool:
         with self._lock:

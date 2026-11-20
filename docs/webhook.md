@@ -18,6 +18,7 @@ Copy `wabot/.env.example` to `.env` and fill in the values. Never commit `.env`.
 | `WA_ACCESS_TOKEN` | yes | none | Token for the Graph API send call. |
 | `WA_PHONE_NUMBER_ID` | yes | none | ID of the sending phone number. |
 | `OWNER_PHONE_NUMBER` | yes | none | Digits only. Target of the `wa.me` handoff link. |
+| `ADMIN_PHONE_NUMBERS` | no | empty | Comma-separated digits. Numbers allowed to approve or reject orders, in addition to `OWNER_PHONE_NUMBER`. Their messages never reach the LLM. |
 | `WA_GRAPH_API_VERSION` | no | `v23.0` | Graph API version in the send URL. |
 | `WABOT_DB_PATH` | no | `data/wabot.db` | SQLite file for the message inbox and history. |
 | `DOMAIN` | Docker only | none | Public host name that Caddy serves. |

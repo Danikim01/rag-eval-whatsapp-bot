@@ -77,6 +77,9 @@ class OrderStore:
                 "recordado_en REAL, "
                 "vence_en REAL)"
             )
+            columns = {row[1] for row in self._conn.execute("PRAGMA table_info(pedidos)")}
+            if "avisado_en" not in columns:
+                self._conn.execute("ALTER TABLE pedidos ADD COLUMN avisado_en REAL")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_pedidos_wa ON pedidos (wa_id, estado)")
             self._conn.commit()
 
@@ -132,6 +135,26 @@ class OrderStore:
             ", recordado_en = ?, vence_en = ?",
             (ahora + REMINDER_SECONDS, ahora + EXPIRY_SECONDS),
         )
+
+    def pendientes_sin_avisar(self, wa_id: str | None = None) -> list[Pedido]:
+        query = f"SELECT {COLUMNS} FROM pedidos WHERE estado = 'pendiente' AND avisado_en IS NULL"
+        params: tuple = ()
+        if wa_id is not None:
+            query += " AND wa_id = ?"
+            params = (wa_id,)
+        with self._lock:
+            rows = self._conn.execute(query + " ORDER BY id", params).fetchall()
+        return [_pedido(row) for row in rows]
+
+    def marcar_avisado(self, pedido_id: int, ahora: float | None = None) -> bool:
+        ahora = time.time() if ahora is None else ahora
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE pedidos SET avisado_en = ? WHERE id = ? AND estado = 'pendiente' AND avisado_en IS NULL",
+                (ahora, pedido_id),
+            )
+            self._conn.commit()
+            return cursor.rowcount == 1
 
     def cancelar(self, pedido_id: int) -> bool:
         return self._transition("cancelar", pedido_id)

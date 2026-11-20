@@ -11,14 +11,18 @@ from contextlib import asynccontextmanager
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
 
 from modamayor.respuesta import Imagen, Respuesta
+from wabot.admin import HELP_TEXT, handle_command, parse_command
 from wabot.config import Settings
 from wabot.limiter import SlidingWindowLimiter, Verdict
+from wabot.notifier import GraphOwnerSender, Notifier, OwnerSender
+from wabot.orders import OrderStore
 from wabot.store import MessageStore
 from modamayor.triage import text_only_message
 from wabot.whatsapp import (
     InboundText,
     InboundUnsupported,
     drop_foreign_phone_numbers,
+    extract_button_replies,
     extract_text_messages,
     extract_unsupported_messages,
     make_graph_image_sender,
@@ -64,6 +68,8 @@ def create_app(
     retry_delays: tuple[float, ...] = RETRY_DELAYS_SECONDS,
     sleep: Sleep = asyncio.sleep,
     typing_refresh_seconds: float = TYPING_REFRESH_SECONDS,
+    owner_sender: OwnerSender | None = None,
+    orders: OrderStore | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or MessageStore(settings.db_path)
@@ -79,11 +85,15 @@ def create_app(
     image_sender = image_sender or make_graph_image_sender(
         settings.access_token, settings.phone_number_id, settings.graph_api_version
     )
+    orders = orders or OrderStore(settings.db_path)
+    owner_sender = owner_sender or GraphOwnerSender(
+        settings.access_token, settings.phone_number_id, settings.graph_api_version
+    )
+    notifier = Notifier(owner_sender, settings.owner_phone_number, store.last_inbound, clock)
     if responder is None:
-        from wabot.orders import OrderStore
         from wabot.rag_responder import build_responder
 
-        responder = build_responder(settings.owner_phone_number, OrderStore(settings.db_path))
+        responder = build_responder(settings.owner_phone_number, orders)
     in_flight: set[str] = set()
     chat_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
     limiter = SlidingWindowLimiter(RATE_LIMIT_MESSAGES, RATE_LIMIT_WINDOW_SECONDS, clock)
@@ -145,8 +155,35 @@ def create_app(
                     return
                 log.info("replied message_id=%s", message.message_id)
                 await send_images(message.sender, respuesta.medios)
+                await flush_owner_notices(message.sender)
         finally:
             in_flight.discard(message.message_id)
+
+    async def flush_owner_notices(wa_id: str) -> None:
+        try:
+            pendientes = orders.pendientes_sin_avisar(wa_id)
+            for pedido in pendientes:
+                if await notifier.notify_owner(pedido, f"+{pedido.wa_id}"):
+                    orders.marcar_avisado(pedido.id)
+        except Exception:
+            log.exception("owner notice flush failed sender=%s", anon(wa_id))
+
+    async def handle_admin(message_id: str, sender_id: str, body: str, from_button: bool) -> None:
+        command = parse_command(body)
+        if command is None and from_button:
+            log.info("ignored admin button message_id=%s", message_id)
+            return
+        if not store.claim(message_id):
+            log.info("duplicate message_id=%s", message_id)
+            return
+        try:
+            reply = HELP_TEXT if command is None else await handle_command(command, orders, notifier)
+            await sender(sender_id, reply)
+        except Exception:
+            store.release(message_id)
+            log.exception("admin reply failed message_id=%s", message_id)
+            return
+        log.info("admin handled message_id=%s sender=%s", message_id, anon(sender_id))
 
     async def send_images(to: str, medios: tuple[Imagen, ...]) -> None:
         for imagen in medios:
@@ -233,6 +270,10 @@ def create_app(
             if message.timestamp is not None and clock() - message.timestamp > STALE_ON_ARRIVAL_SECONDS:
                 log.warning("dropped stale message_id=%s", message.message_id)
                 continue
+            store.touch_inbound(message.sender, clock() if message.timestamp is None else message.timestamp)
+            if message.sender in settings.admin_phone_numbers:
+                background.add_task(handle_admin, message.message_id, message.sender, message.text, False)
+                continue
             verdict = limiter.check(message.sender)
             if verdict is Verdict.DROP:
                 log.warning("rate limited message_id=%s sender=%s", message.message_id, anon(message.sender))
@@ -243,6 +284,13 @@ def create_app(
                 continue
             store.enqueue(message.message_id, message.sender, message.text)
             background.add_task(handle, message)
+        for tap in extract_button_replies(payload):
+            log.info("inbound type=button message_id=%s sender=%s", tap.message_id, anon(tap.sender))
+            store.touch_inbound(tap.sender, clock() if tap.timestamp is None else tap.timestamp)
+            if tap.sender not in settings.admin_phone_numbers:
+                log.warning("ignored non-admin button message_id=%s sender=%s", tap.message_id, anon(tap.sender))
+                continue
+            background.add_task(handle_admin, tap.message_id, tap.sender, tap.button_id, True)
         for unsupported in extract_unsupported_messages(payload):
             log.info("inbound type=%s message_id=%s sender=%s", unsupported.kind, unsupported.message_id, anon(unsupported.sender))
             background.add_task(handle_unsupported, unsupported)

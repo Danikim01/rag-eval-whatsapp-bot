@@ -30,6 +30,14 @@ class InboundUnsupported:
     kind: str
 
 
+@dataclass(frozen=True)
+class InboundButtonReply:
+    message_id: str
+    sender: str
+    button_id: str
+    timestamp: float | None = None
+
+
 UNSUPPORTED_REPLY_KINDS = frozenset({"audio", "image", "video", "document"})
 
 
@@ -80,6 +88,36 @@ def extract_text_messages(payload: dict) -> list[InboundText]:
                             message_id=message_id,
                             sender=sender,
                             text=body,
+                            timestamp=_parse_timestamp(message.get("timestamp")),
+                        )
+                    )
+    return found
+
+
+def extract_button_replies(payload: dict) -> list[InboundButtonReply]:
+    found: list[InboundButtonReply] = []
+    for entry in payload.get("entry", []) or []:
+        for change in entry.get("changes", []) or []:
+            value = change.get("value", {}) or {}
+            for message in value.get("messages", []) or []:
+                kind = message.get("type")
+                if kind == "interactive":
+                    interactive = message.get("interactive") or {}
+                    if interactive.get("type") != "button_reply":
+                        continue
+                    button_id = (interactive.get("button_reply") or {}).get("id")
+                elif kind == "button":
+                    button_id = (message.get("button") or {}).get("payload")
+                else:
+                    continue
+                message_id = message.get("id")
+                sender = message.get("from")
+                if button_id and message_id and sender:
+                    found.append(
+                        InboundButtonReply(
+                            message_id=message_id,
+                            sender=sender,
+                            button_id=button_id,
                             timestamp=_parse_timestamp(message.get("timestamp")),
                         )
                     )
@@ -211,3 +249,89 @@ def make_graph_image_sender(
             return False
 
     return send_image
+
+
+def _graph_post(
+    access_token: str,
+    phone_number_id: str,
+    api_version: str,
+    transport: httpx.AsyncBaseTransport | None,
+) -> Callable[[dict], Awaitable[None]]:
+    url = f"https://graph.facebook.com/{api_version}/{phone_number_id}/messages"
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    async def post(body: dict) -> None:
+        async with httpx.AsyncClient(timeout=10, transport=transport) as client:
+            response = await client.post(url, headers=headers, json=body)
+            if response.is_error:
+                log.error("graph send failed status=%s body=%s", response.status_code, response.text[:500])
+            response.raise_for_status()
+
+    return post
+
+
+def make_graph_interactive_sender(
+    access_token: str,
+    phone_number_id: str,
+    api_version: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> Callable[[str, str, list[tuple[str, str]]], Awaitable[None]]:
+    post = _graph_post(access_token, phone_number_id, api_version, transport)
+
+    async def send_buttons(to: str, body: str, buttons: list[tuple[str, str]]) -> None:
+        if not 1 <= len(buttons) <= 3:
+            raise ValueError("interactive messages take 1 to 3 buttons")
+        if any(len(title) > 20 for _, title in buttons):
+            raise ValueError("button titles take at most 20 characters")
+        await post(
+            {
+                "messaging_product": "whatsapp",
+                "recipient_type": "individual",
+                "to": normalize_recipient(to),
+                "type": "interactive",
+                "interactive": {
+                    "type": "button",
+                    "body": {"text": body},
+                    "action": {
+                        "buttons": [{"type": "reply", "reply": {"id": i, "title": t}} for i, t in buttons]
+                    },
+                },
+            }
+        )
+
+    return send_buttons
+
+
+def make_graph_template_sender(
+    access_token: str,
+    phone_number_id: str,
+    api_version: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+    language: str = "es_AR",
+) -> Callable[[str, str, list[str], list[str]], Awaitable[None]]:
+    post = _graph_post(access_token, phone_number_id, api_version, transport)
+
+    async def send_template(to: str, name: str, params: list[str], button_payloads: list[str]) -> None:
+        components: list[dict] = []
+        if params:
+            components.append({"type": "body", "parameters": [{"type": "text", "text": p} for p in params]})
+        for index, payload in enumerate(button_payloads):
+            components.append(
+                {
+                    "type": "button",
+                    "sub_type": "quick_reply",
+                    "index": str(index),
+                    "parameters": [{"type": "payload", "payload": payload}],
+                }
+            )
+        await post(
+            {
+                "messaging_product": "whatsapp",
+                "recipient_type": "individual",
+                "to": normalize_recipient(to),
+                "type": "template",
+                "template": {"name": name, "language": {"code": language}, "components": components},
+            }
+        )
+
+    return send_template

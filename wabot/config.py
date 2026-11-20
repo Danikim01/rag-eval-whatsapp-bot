@@ -13,6 +13,7 @@ class Settings:
     graph_api_version: str
     db_path: str
     owner_phone_number: str
+    admin_phone_numbers: frozenset[str] = frozenset()
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -24,6 +25,9 @@ class Settings:
         owner = os.environ["OWNER_PHONE_NUMBER"].strip()
         if not owner.isdigit():
             raise RuntimeError("OWNER_PHONE_NUMBER must contain digits only")
+        admins = {a.strip() for a in os.environ.get("ADMIN_PHONE_NUMBERS", "").split(",") if a.strip()}
+        if not all(a.isdigit() for a in admins):
+            raise RuntimeError("ADMIN_PHONE_NUMBERS must be a comma separated list of digits only")
         return cls(
             verify_token=os.environ["WA_VERIFY_TOKEN"],
             app_secret=os.environ["WA_APP_SECRET"],
@@ -32,4 +36,5 @@ class Settings:
             graph_api_version=os.environ.get("WA_GRAPH_API_VERSION", "v23.0"),
             db_path=os.environ.get("WABOT_DB_PATH", "data/wabot.db"),
             owner_phone_number=owner,
+            admin_phone_numbers=frozenset(admins | {owner}),
         )
