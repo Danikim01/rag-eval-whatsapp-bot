@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 
+from modamayor.respuesta import Respuesta
 from wabot import app as app_module
 from wabot.config import Settings
 from wabot.store import MessageStore
@@ -18,7 +19,7 @@ def test_startup_replays_pending_message_and_replies(tmp_path):
     async def sender(to, text):
         sent.append((to, text))
 
-    app = app_module.create_app(settings, sender=sender, store=store, responder=lambda q, h: "buenas")
+    app = app_module.create_app(settings, sender=sender, store=store, responder=lambda q, h, c: Respuesta("buenas"))
     with TestClient(app):
         pass
     assert sent == [("5491111111111", "buenas")]
@@ -36,28 +37,34 @@ def test_startup_does_not_replay_done_messages(tmp_path):
     async def sender(to, text):
         sent.append((to, text))
 
-    app = app_module.create_app(settings, sender=sender, store=store, responder=lambda q, h: "x")
+    app = app_module.create_app(settings, sender=sender, store=store, responder=lambda q, h, c: Respuesta("x"))
     with TestClient(app):
         pass
     assert sent == []
 
 
-def test_failed_reply_stays_pending_and_gives_up_after_max_attempts(tmp_path):
+def test_failed_reply_is_retried_in_process_then_given_up(tmp_path):
     settings = make_settings(tmp_path)
     store = MessageStore(settings.db_path)
     store.enqueue("w1", "5491111111111", "hola")
+    calls = []
 
-    def boom(q, h):
+    def boom(q, h, c):
+        calls.append(1)
         raise RuntimeError("llm down")
 
     async def sender(to, text):
         pass
 
-    app = app_module.create_app(settings, sender=sender, store=store, responder=boom)
-    for _ in range(app_module.MAX_ATTEMPTS):
-        assert len(store.pending()) == 1
-        with TestClient(app):
-            pass
+    async def no_sleep(_):
+        return None
+
+    app = app_module.create_app(
+        settings, sender=sender, store=store, responder=boom, retry_delays=(0, 0), sleep=no_sleep
+    )
+    with TestClient(app):
+        pass
+    assert len(calls) == app_module.MAX_ATTEMPTS
     assert store.pending() == []
 
 
@@ -73,7 +80,7 @@ def test_startup_prunes_old_data(tmp_path):
     async def sender(to, text):
         pass
 
-    app = app_module.create_app(settings, sender=sender, store=store, responder=lambda q, h: "x")
+    app = app_module.create_app(settings, sender=sender, store=store, responder=lambda q, h, c: Respuesta("x"))
     with TestClient(app):
         pass
     assert store.recent("111", 10) == []
@@ -90,7 +97,7 @@ def test_webhook_persists_message_before_ack(tmp_path):
     async def sender(to, text):
         raise RuntimeError("send down")
 
-    app = app_module.create_app(settings, sender=sender, store=store, responder=lambda q, h: "x")
+    app = app_module.create_app(settings, sender=sender, store=store, responder=lambda q, h, c: Respuesta("x"), retry_delays=())
     body = json.dumps(
         {"entry": [{"changes": [{"field": "messages", "value": {"messages": [
             {"from": "5491111111111", "id": "w9", "type": "text", "text": {"body": "hola"}}

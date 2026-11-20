@@ -5,6 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from modamayor.respuesta import Respuesta
 from wabot import app as app_module
 from wabot.config import Settings
 from wabot.store import MessageStore
@@ -87,8 +88,8 @@ def client(tmp_path, sent):
     async def fake_send(to: str, text: str) -> None:
         sent.append((to, text))
 
-    def responder(text: str, history: list) -> str:
-        return f"re:{text}|h={len(history)}"
+    def responder(text: str, history: list, conversation: str) -> Respuesta:
+        return Respuesta(f"re:{text}|h={len(history)}")
 
     application = app_module.create_app(
         settings=settings, sender=fake_send, store=MessageStore(settings.db_path), responder=responder
@@ -158,25 +159,28 @@ def test_second_message_sees_previous_turns_as_history(client, sent):
     assert sent[1][1] == "re:dos|h=2"
 
 
-def test_responder_failure_releases_message_and_stores_nothing(tmp_path):
+def test_responder_failure_is_retried_in_process_and_answered_once(tmp_path):
     attempts = []
+    sent_texts = []
 
-    def flaky(text: str, history: list) -> str:
+    def flaky(text: str, history: list, conversation: str) -> Respuesta:
         attempts.append(history)
         if len(attempts) == 1:
             raise RuntimeError("ollama down")
-        return "ok"
+        return Respuesta("ok")
 
     async def send(to: str, text: str) -> None:
-        pass
+        sent_texts.append(text)
+
+    async def no_sleep(_: float) -> None:
+        return None
 
     store = MessageStore(str(tmp_path / "w.db"))
     settings = Settings(VERIFY_TOKEN, APP_SECRET, "tok", "PNID", "v0.0", str(tmp_path / "w.db"), "5491100000000")
-    c = TestClient(app_module.create_app(settings=settings, sender=send, store=store, responder=flaky))
-    post(c, inbound_payload(message_id="wamid.F"))
-    assert store.recent("5491100000000", 10) == []
+    c = TestClient(app_module.create_app(settings=settings, sender=send, store=store, responder=flaky, sleep=no_sleep))
     post(c, inbound_payload(message_id="wamid.F"))
     assert len(attempts) == 2 and attempts[1] == []
+    assert sent_texts == ["ok"]
     assert store.recent("5491100000000", 10) == [("user", "hola"), ("assistant", "ok")]
 
 
@@ -241,7 +245,7 @@ def test_send_failure_does_not_break_webhook_and_message_can_be_retried(tmp_path
         owner_phone_number="5491100000000",
     )
     application = app_module.create_app(
-        settings=settings, sender=flaky_send, store=MessageStore(settings.db_path), responder=lambda t, h: t
+        settings=settings, sender=flaky_send, store=MessageStore(settings.db_path), responder=lambda t, h, c: Respuesta(t)
     )
     c = TestClient(application)
     assert post(c, inbound_payload(message_id="wamid.R")).status_code == 200
@@ -292,7 +296,7 @@ def test_unsupported_media_is_deduplicated_and_not_stored_in_history(tmp_path):
 
     store = MessageStore(str(tmp_path / "w.db"))
     settings = Settings(VERIFY_TOKEN, APP_SECRET, "tok", "PNID", "v0.0", str(tmp_path / "w.db"), "5491100000000")
-    c = TestClient(app_module.create_app(settings=settings, sender=send, store=store, responder=lambda t, h: "x"))
+    c = TestClient(app_module.create_app(settings=settings, sender=send, store=store, responder=lambda t, h, c: Respuesta("x")))
     post(c, media_payload("audio", message_id="wamid.D"))
     post(c, media_payload("audio", message_id="wamid.D"))
     assert len(sent) == 1
@@ -307,9 +311,9 @@ def _burst_app(tmp_path, delay):
     async def send(to: str, text: str) -> None:
         sent.append((to, text))
 
-    def responder(text: str, history: list) -> str:
+    def responder(text: str, history: list, conversation: str) -> Respuesta:
         time.sleep(delay)
-        return f"h={len(history)}"
+        return Respuesta(f"h={len(history)}")
 
     store = MessageStore(str(tmp_path / "w.db"))
     settings = Settings(VERIFY_TOKEN, APP_SECRET, "tok", "PNID", "v0.0", str(tmp_path / "w.db"), "5491100000000")
@@ -352,3 +356,72 @@ def test_different_senders_are_processed_in_parallel(tmp_path):
     )
     assert len(sent) == 2
     assert time.time() - started < 0.75
+
+
+def _image_app(tmp_path, medios, image_sender):
+    events = []
+
+    async def send(to: str, text: str) -> None:
+        events.append(("text", text))
+
+    async def wrapped(to: str, imagen) -> bool:
+        events.append(("img", imagen.url))
+        return await image_sender(imagen)
+
+    store = MessageStore(str(tmp_path / "w.db"))
+    settings = Settings(VERIFY_TOKEN, APP_SECRET, "tok", "PNID", "v0.0", str(tmp_path / "w.db"), "5491100000000")
+    application = app_module.create_app(
+        settings=settings,
+        sender=send,
+        store=store,
+        responder=lambda t, h, c: Respuesta("mira", medios),
+        image_sender=wrapped,
+    )
+    return TestClient(application), events, store
+
+
+def _imgs():
+    from modamayor.respuesta import Imagen
+
+    return (Imagen("https://e.com/1.jpg", "uno"), Imagen("https://e.com/2.jpg", "dos"), Imagen("https://e.com/3.jpg", "tres"))
+
+
+def test_texto_primero_y_luego_imagenes_en_orden(tmp_path):
+    async def ok(imagen):
+        return True
+
+    c, events, store = _image_app(tmp_path, _imgs(), ok)
+    post(c, inbound_payload(message_id="wamid.I1", text="fotos"))
+    assert events == [("text", "mira"), ("img", "https://e.com/1.jpg"), ("img", "https://e.com/2.jpg"), ("img", "https://e.com/3.jpg")]
+    assert store.is_done("wamid.I1")
+
+
+def test_una_imagen_que_falla_no_frena_las_demas_ni_marca_fallo(tmp_path):
+    async def flaky(imagen):
+        if imagen.url.endswith("2.jpg"):
+            raise RuntimeError("meta caido")
+        return True
+
+    c, events, store = _image_app(tmp_path, _imgs(), flaky)
+    post(c, inbound_payload(message_id="wamid.I2", text="fotos"))
+    assert [e for e in events if e[0] == "img"] == [("img", "https://e.com/1.jpg"), ("img", "https://e.com/2.jpg"), ("img", "https://e.com/3.jpg")]
+    assert store.is_done("wamid.I2")
+    assert store.recent("5491100000000", 10) == [("user", "fotos"), ("assistant", "mira")]
+
+
+def test_imagen_devolviendo_false_se_ignora(tmp_path):
+    async def no(imagen):
+        return False
+
+    c, events, store = _image_app(tmp_path, _imgs()[:1], no)
+    post(c, inbound_payload(message_id="wamid.I3", text="fotos"))
+    assert store.is_done("wamid.I3")
+
+
+def test_sin_medios_no_llama_al_image_sender(tmp_path):
+    async def boom(imagen):
+        raise AssertionError("no debe llamarse")
+
+    c, events, _ = _image_app(tmp_path, (), boom)
+    post(c, inbound_payload(message_id="wamid.I4", text="hola"))
+    assert events == [("text", "mira")]

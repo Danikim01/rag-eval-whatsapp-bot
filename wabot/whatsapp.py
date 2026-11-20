@@ -1,11 +1,18 @@
 import hashlib
 import hmac
 import logging
+import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import httpx
 
+from modamayor.respuesta import Imagen
+from wabot.media_fetch import Descargada, fetch_image
+
 log = logging.getLogger("wabot")
+
+MEDIA_CACHE_SECONDS = 25 * 24 * 3600
 
 
 @dataclass(frozen=True)
@@ -13,6 +20,7 @@ class InboundText:
     message_id: str
     sender: str
     text: str
+    timestamp: float | None = None
 
 
 @dataclass(frozen=True)
@@ -32,6 +40,29 @@ def verify_signature(app_secret: str, body: bytes, header: str | None) -> bool:
     return hmac.compare_digest(expected, header.removeprefix("sha256="))
 
 
+def _parse_timestamp(raw: object) -> float | None:
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def drop_foreign_phone_numbers(payload: dict, phone_number_id: str) -> tuple[dict, int]:
+    dropped = 0
+    entries = []
+    for entry in payload.get("entry", []) or []:
+        changes = []
+        for change in entry.get("changes", []) or []:
+            value = change.get("value", {}) or {}
+            origin = (value.get("metadata") or {}).get("phone_number_id")
+            if origin is not None and origin != phone_number_id:
+                dropped += 1
+                continue
+            changes.append(change)
+        entries.append({**entry, "changes": changes})
+    return {**payload, "entry": entries}, dropped
+
+
 def extract_text_messages(payload: dict) -> list[InboundText]:
     found: list[InboundText] = []
     for entry in payload.get("entry", []) or []:
@@ -44,7 +75,14 @@ def extract_text_messages(payload: dict) -> list[InboundText]:
                 message_id = message.get("id")
                 sender = message.get("from")
                 if body and message_id and sender:
-                    found.append(InboundText(message_id=message_id, sender=sender, text=body))
+                    found.append(
+                        InboundText(
+                            message_id=message_id,
+                            sender=sender,
+                            text=body,
+                            timestamp=_parse_timestamp(message.get("timestamp")),
+                        )
+                    )
     return found
 
 
@@ -87,3 +125,89 @@ def make_graph_sender(access_token: str, phone_number_id: str, api_version: str)
             response.raise_for_status()
 
     return send_text
+
+
+def make_graph_typing_sender(
+    access_token: str,
+    phone_number_id: str,
+    api_version: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> Callable[[str], Awaitable[None]]:
+    url = f"https://graph.facebook.com/{api_version}/{phone_number_id}/messages"
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    async def send_typing(message_id: str) -> None:
+        body = {
+            "messaging_product": "whatsapp",
+            "status": "read",
+            "message_id": message_id,
+            "typing_indicator": {"type": "text"},
+        }
+        try:
+            async with httpx.AsyncClient(timeout=5, transport=transport) as client:
+                response = await client.post(url, headers=headers, json=body)
+                if response.is_error:
+                    log.warning("graph typing failed status=%s body=%s", response.status_code, response.text[:200])
+        except Exception:
+            log.warning("typing indicator failed", exc_info=True)
+
+    return send_typing
+
+
+def make_graph_image_sender(
+    access_token: str,
+    phone_number_id: str,
+    api_version: str,
+    fetch: Callable[[str], Awaitable[Descargada | None]] = fetch_image,
+    transport: httpx.AsyncBaseTransport | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> Callable[[str, Imagen], Awaitable[bool]]:
+    base = f"https://graph.facebook.com/{api_version}/{phone_number_id}"
+    headers = {"Authorization": f"Bearer {access_token}"}
+    cache: dict[str, tuple[str, float]] = {}
+
+    async def media_id(client: httpx.AsyncClient, url: str) -> str | None:
+        cached = cache.get(url)
+        if cached is not None and clock() < cached[1]:
+            return cached[0]
+        descargada = await fetch(url)
+        if descargada is None:
+            return None
+        response = await client.post(
+            f"{base}/media",
+            headers=headers,
+            data={"messaging_product": "whatsapp", "type": descargada.mime},
+            files={"file": ("foto", descargada.data, descargada.mime)},
+        )
+        if response.is_error:
+            log.error("graph media upload failed status=%s body=%s", response.status_code, response.text[:500])
+            return None
+        uploaded = response.json().get("id")
+        if not uploaded:
+            return None
+        cache[url] = (uploaded, clock() + MEDIA_CACHE_SECONDS)
+        return uploaded
+
+    async def send_image(to: str, imagen: Imagen) -> bool:
+        try:
+            async with httpx.AsyncClient(timeout=20, transport=transport) as client:
+                uploaded = await media_id(client, imagen.url)
+                if uploaded is None:
+                    return False
+                body = {
+                    "messaging_product": "whatsapp",
+                    "recipient_type": "individual",
+                    "to": normalize_recipient(to),
+                    "type": "image",
+                    "image": {"id": uploaded, "caption": imagen.caption},
+                }
+                response = await client.post(f"{base}/messages", headers=headers, json=body)
+                if response.is_error:
+                    log.error("graph image send failed status=%s body=%s", response.status_code, response.text[:500])
+                    return False
+                return True
+        except Exception:
+            log.warning("image send failed", exc_info=True)
+            return False
+
+    return send_image

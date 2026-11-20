@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 
+from modamayor.respuesta import Respuesta
 from wabot import app as app_module
 from wabot.config import Settings
 from wabot.store import MessageStore
@@ -12,7 +13,7 @@ def make_client(tmp_path, store=None):
     async def sender(to, text):
         return None
 
-    return TestClient(app_module.create_app(settings=settings, sender=sender, store=store, responder=lambda t, h: "ok"))
+    return TestClient(app_module.create_app(settings=settings, sender=sender, store=store, responder=lambda t, h: Respuesta("ok")))
 
 
 def test_health_returns_ok_without_secrets(tmp_path):

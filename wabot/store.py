@@ -76,7 +76,7 @@ class MessageStore:
             self._conn.commit()
             return cur.rowcount == 1
 
-    def pending(self, max_age_hours: int = 24) -> list[tuple[str, str, str]]:
+    def pending(self, max_age_hours: float = 24) -> list[tuple[str, str, str]]:
         with self._lock:
             self._conn.execute(
                 "UPDATE inbox SET status = 'dead' "
