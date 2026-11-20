@@ -19,7 +19,7 @@ dependencies = [
 dev = ["pytest"]
 
 [tool.setuptools]
-packages = ["modamayor", "modamayor.agent", "wabot", "groundtruth"]
+packages = ["sistar", "sistar.agent", "wabot", "groundtruth"]
 
 [tool.pytest.ini_options]
-testpaths = ["modamayor", "wabot"]
+testpaths = ["sistar", "wabot"]

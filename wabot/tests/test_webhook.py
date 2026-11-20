@@ -5,7 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from modamayor.respuesta import Respuesta
+from sistar.respuesta import Respuesta
 from wabot import app as app_module
 from wabot.config import Settings
 from wabot.store import MessageStore
@@ -381,7 +381,7 @@ def _image_app(tmp_path, medios, image_sender):
 
 
 def _imgs():
-    from modamayor.respuesta import Imagen
+    from sistar.respuesta import Imagen
 
     return (Imagen("https://e.com/1.jpg", "uno"), Imagen("https://e.com/2.jpg", "dos"), Imagen("https://e.com/3.jpg", "tres"))
 

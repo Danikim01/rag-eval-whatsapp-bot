@@ -10,14 +10,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
 
-from modamayor.respuesta import Imagen, Respuesta
+from sistar.respuesta import Imagen, Respuesta
 from wabot.admin import HELP_TEXT, handle_command, parse_command
 from wabot.config import Settings
 from wabot.limiter import SlidingWindowLimiter, Verdict
 from wabot.notifier import GraphOwnerSender, Notifier, OwnerSender
 from wabot.orders import OrderStore
 from wabot.store import MessageStore
-from modamayor.triage import text_only_message
+from sistar.triage import text_only_message
 from wabot.whatsapp import (
     InboundText,
     InboundUnsupported,

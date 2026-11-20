@@ -10,7 +10,7 @@ The eval questions, the eval results, and the tests are public.
 
 ## What is in it
 
-- `modamayor/` holds the agent, the catalog-backed RAG retriever, and the triage step.
+- `sistar/` holds the agent, the catalog-backed RAG retriever, and the triage step.
 - `wabot/` holds the FastAPI webhook that receives WhatsApp messages and replies with the pipeline.
   It stores each message in SQLite before it acknowledges Meta, so a crash does not lose a message.
 - `Dockerfile`, `docker-compose.yml`, and `Caddyfile` run the webhook behind automatic HTTPS.

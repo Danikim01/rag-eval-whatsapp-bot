@@ -3,15 +3,15 @@ from datetime import date
 
 import chromadb
 
-from modamayor.agent.provider import build_tool_provider
-from modamayor.agent.fotos_enviadas import FotosEnviadas
-from modamayor.bot import reply
-from modamayor.catalogo.fotos import FotosSheet
-from modamayor.catalogo.sheet import ENV_URL, SheetCatalogo
-from modamayor.loader import Chunk
-from modamayor.llm import build_embedder, build_generator
-from modamayor.rag import Retriever
-from modamayor.respuesta import Respuesta
+from sistar.agent.provider import build_tool_provider
+from sistar.agent.fotos_enviadas import FotosEnviadas
+from sistar.bot import reply
+from sistar.catalogo.fotos import FotosSheet
+from sistar.catalogo.sheet import ENV_URL, SheetCatalogo
+from sistar.loader import Chunk
+from sistar.llm import build_embedder, build_generator
+from sistar.rag import Retriever
+from sistar.respuesta import Respuesta
 from wabot.orders import OrderStore
 
 

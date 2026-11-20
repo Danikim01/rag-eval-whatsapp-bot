@@ -9,7 +9,7 @@ tags: [avellaneda, agente, qwen3, tool-calling]
 
 Modelo: `qwen3:8b`.
 Prompts: 20, con una tool de juguete y temperatura 0.
-Comando: `python -m modamayor.agent.probe`.
+Comando: `python -m sistar.agent.probe`.
 
 ## Resultado: 100%
 

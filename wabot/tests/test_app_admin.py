@@ -2,7 +2,7 @@ import logging
 
 from fastapi.testclient import TestClient
 
-from modamayor.respuesta import Respuesta
+from sistar.respuesta import Respuesta
 from wabot import app as app_module
 from wabot.app import anon
 from wabot.config import Settings

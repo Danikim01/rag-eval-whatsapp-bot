@@ -8,8 +8,8 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from modamayor.scoring import HANDOFF_MARKER
-from modamayor.triage import CLARIFY_MARKER
+from sistar.scoring import HANDOFF_MARKER
+from sistar.triage import CLARIFY_MARKER
 
 ROOT = Path(__file__).resolve().parents[4]
 RUN = ROOT / "verify-evidence" / "run"

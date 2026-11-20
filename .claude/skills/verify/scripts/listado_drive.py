@@ -6,8 +6,8 @@ from datetime import datetime
 
 import drive
 
-from modamayor.agent.tools_listado import DEFAULT_WEB_URL, LISTADO_CLOSING
-from modamayor.catalogo.sheet import normalizar, parse_csv
+from sistar.agent.tools_listado import DEFAULT_WEB_URL, LISTADO_CLOSING
+from sistar.catalogo.sheet import normalizar, parse_csv
 
 CSV_PATH = drive.ROOT / "data" / "catalogo_sistar.csv"
 SETTLE_SECONDS = 4
