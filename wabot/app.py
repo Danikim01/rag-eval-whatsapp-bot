@@ -17,6 +17,7 @@ from wabot.limiter import SlidingWindowLimiter, Verdict
 from wabot.notifier import GraphOwnerSender, Notifier, OwnerSender
 from wabot.orders import OrderStore
 from wabot.store import MessageStore
+from wabot.sweeper import SWEEP_INTERVAL_SECONDS, run_sweeper
 from sistar.triage import text_only_message
 from wabot.whatsapp import (
     InboundText,
@@ -70,6 +71,7 @@ def create_app(
     typing_refresh_seconds: float = TYPING_REFRESH_SECONDS,
     owner_sender: OwnerSender | None = None,
     orders: OrderStore | None = None,
+    sweep_interval: float = SWEEP_INTERVAL_SECONDS,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or MessageStore(settings.db_path)
@@ -205,8 +207,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         task = asyncio.create_task(recover())
+        sweeper = asyncio.create_task(run_sweeper(orders, notifier, clock, sweep_interval))
         yield
-        await task
+        sweeper.cancel()
+        await asyncio.gather(task, sweeper, return_exceptions=True)
 
     app = FastAPI(lifespan=lifespan)
 

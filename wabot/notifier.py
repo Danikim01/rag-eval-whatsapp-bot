@@ -42,13 +42,13 @@ class Notifier:
         seen = self._last_inbound(wa_id)
         return seen is not None and self._clock() - seen <= WINDOW_SECONDS
 
-    async def notify_owner(self, pedido: Pedido, client_label: str) -> bool:
+    async def notify_owner(self, pedido: Pedido, client_label: str, recordatorio: bool = False) -> bool:
         detail = format_detail(pedido.items)
         total = format_total(pedido.total)
         try:
             if self._in_window(self._owner):
                 body = (
-                    f"Pedido nuevo para aprobar\n\nPedido N° {pedido.id}\nCliente: {client_label}\n"
+                    f"{'Recordatorio: pedido sin resolver' if recordatorio else 'Pedido nuevo para aprobar'}\n\nPedido N° {pedido.id}\nCliente: {client_label}\n"
                     f"Detalle: {detail}\nTotal: ${total}\n\n"
                     f"También podés responder: aprobar {pedido.id} / rechazar {pedido.id} [motivo]"
                 )

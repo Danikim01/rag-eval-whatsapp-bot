@@ -80,6 +80,8 @@ class OrderStore:
             columns = {row[1] for row in self._conn.execute("PRAGMA table_info(pedidos)")}
             if "avisado_en" not in columns:
                 self._conn.execute("ALTER TABLE pedidos ADD COLUMN avisado_en REAL")
+            if "recordatorio_enviado_en" not in columns:
+                self._conn.execute("ALTER TABLE pedidos ADD COLUMN recordatorio_enviado_en REAL")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_pedidos_wa ON pedidos (wa_id, estado)")
             self._conn.commit()
 
@@ -155,6 +157,36 @@ class OrderStore:
             )
             self._conn.commit()
             return cursor.rowcount == 1
+
+    def por_recordar(self, ahora: float | None = None) -> list[Pedido]:
+        ahora = time.time() if ahora is None else ahora
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT {COLUMNS} FROM pedidos WHERE estado = 'pendiente' AND avisado_en IS NOT NULL "
+                "AND recordatorio_enviado_en IS NULL AND recordado_en <= ? AND vence_en > ? ORDER BY id",
+                (ahora, ahora),
+            ).fetchall()
+        return [_pedido(row) for row in rows]
+
+    def marcar_recordado(self, pedido_id: int, ahora: float | None = None) -> bool:
+        ahora = time.time() if ahora is None else ahora
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE pedidos SET recordatorio_enviado_en = ? "
+                "WHERE id = ? AND estado = 'pendiente' AND recordatorio_enviado_en IS NULL",
+                (ahora, pedido_id),
+            )
+            self._conn.commit()
+            return cursor.rowcount == 1
+
+    def por_vencer(self, ahora: float | None = None) -> list[Pedido]:
+        ahora = time.time() if ahora is None else ahora
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT {COLUMNS} FROM pedidos WHERE estado = 'pendiente' AND vence_en <= ? ORDER BY id",
+                (ahora,),
+            ).fetchall()
+        return [_pedido(row) for row in rows]
 
     def cancelar(self, pedido_id: int) -> bool:
         return self._transition("cancelar", pedido_id)
