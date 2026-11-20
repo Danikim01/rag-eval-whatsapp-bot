@@ -1,8 +1,10 @@
+import asyncio
 import re
 from dataclasses import dataclass
 
 from wabot.notifier import Notifier
 from wabot.orders import OrderStore
+from wabot.stock import StockSync
 
 HELP_TEXT = "Comandos: aprobar N / rechazar N [motivo]. También podés usar los botones del aviso del pedido."
 DEFAULT_REASON = "No pudimos confirmar el pedido con el stock disponible"
@@ -25,7 +27,9 @@ def parse_command(text: str) -> Command | None:
     return Command(match.group(1).lower(), int(match.group(2)), match.group(3).strip())
 
 
-async def handle_command(command: Command, orders: OrderStore, notifier: Notifier) -> str:
+async def handle_command(
+    command: Command, orders: OrderStore, notifier: Notifier, stock: StockSync | None = None
+) -> str:
     pedido = orders.get(command.order_id)
     if pedido is None:
         return f"No existe el pedido {command.order_id}."
@@ -38,9 +42,12 @@ async def handle_command(command: Command, orders: OrderStore, notifier: Notifie
     if not changed:
         actual = orders.get(pedido.id)
         return f"Pedido {pedido.id} ya resuelto ({actual.estado if actual else 'desconocido'})."
+    stock_note = await asyncio.to_thread(stock.aplicar, pedido) if stock is not None and aprobado else ""
     reason = command.reason or DEFAULT_REASON
     sent = await notifier.notify_client(pedido, aprobado, "" if aprobado else reason, CLIENT_NAME)
     verb = "aprobado" if aprobado else "rechazado"
     if sent:
-        return f"Pedido {pedido.id} {verb}. Le avisé al cliente."
-    return f"Pedido {pedido.id} {verb}, pero no se pudo avisar al cliente."
+        base = f"Pedido {pedido.id} {verb}. Le avisé al cliente."
+    else:
+        base = f"Pedido {pedido.id} {verb}, pero no se pudo avisar al cliente."
+    return f"{base} {stock_note}" if stock_note else base

@@ -8,7 +8,8 @@ from collections.abc import Callable
 
 from pydantic import ValidationError
 
-from sistar.catalogo.fuente import FuenteNoDisponible, Variante
+from sistar.catalogo.fuente import FuenteNoDisponible, ItemStock, ResultadoStock, Variante
+from sistar.catalogo.webhook import ENV_WEBHOOK_TOKEN, ENV_WEBHOOK_URL, EscritorStock, WebhookEscritor
 
 CACHE_TTL_SECONDS = 60.0
 FETCH_TIMEOUT_SECONDS = 5
@@ -84,7 +85,9 @@ class SheetCatalogo:
         ttl: float = CACHE_TTL_SECONDS,
         fetch: Callable[[str], str] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        escritor: EscritorStock | None = None,
     ) -> None:
+        self._escritor = escritor
         self._url = url
         self._ttl = ttl
         self._fetch = fetch or _fetch_http
@@ -97,7 +100,9 @@ class SheetCatalogo:
         url = os.environ.get(ENV_URL)
         if not url:
             raise RuntimeError(f"Falta la variable de entorno {ENV_URL} con la URL del CSV publicado")
-        return cls(url)
+        webhook = os.environ.get(ENV_WEBHOOK_URL)
+        escritor = WebhookEscritor(webhook, os.environ.get(ENV_WEBHOOK_TOKEN, "")) if webhook else None
+        return cls(url, escritor=escritor)
 
     def _variantes(self) -> list[Variante]:
         now = self._clock()
@@ -153,3 +158,11 @@ class SheetCatalogo:
             return list(todas)
         raiz = _raiz_categoria(categoria)
         return [v for v in todas if _raiz_categoria(v.categoria) == raiz]
+
+    def descontar_stock(self, items: list[ItemStock]) -> ResultadoStock:
+        if self._escritor is None:
+            raise FuenteNoDisponible("El catalogo no tiene escritura configurada")
+        try:
+            return self._escritor.descontar(items)
+        finally:
+            self._cache = None

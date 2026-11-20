@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
 
 from sistar.respuesta import Imagen, Respuesta
+from wabot.stock import StockSync
 from wabot.admin import HELP_TEXT, handle_command, parse_command
 from wabot.config import Settings
 from wabot.limiter import SlidingWindowLimiter, Verdict
@@ -72,6 +73,7 @@ def create_app(
     owner_sender: OwnerSender | None = None,
     orders: OrderStore | None = None,
     sweep_interval: float = SWEEP_INTERVAL_SECONDS,
+    stock: StockSync | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or MessageStore(settings.db_path)
@@ -96,6 +98,10 @@ def create_app(
         from wabot.rag_responder import build_responder
 
         responder = build_responder(settings.owner_phone_number, orders)
+    if stock is None:
+        from wabot.stock import build_stock
+
+        stock = build_stock(orders)
     in_flight: set[str] = set()
     chat_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
     limiter = SlidingWindowLimiter(RATE_LIMIT_MESSAGES, RATE_LIMIT_WINDOW_SECONDS, clock)
@@ -179,7 +185,7 @@ def create_app(
             log.info("duplicate message_id=%s", message_id)
             return
         try:
-            reply = HELP_TEXT if command is None else await handle_command(command, orders, notifier)
+            reply = HELP_TEXT if command is None else await handle_command(command, orders, notifier, stock)
             await sender(sender_id, reply)
         except Exception:
             store.release(message_id)

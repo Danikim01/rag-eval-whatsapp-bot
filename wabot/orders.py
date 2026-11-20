@@ -82,6 +82,8 @@ class OrderStore:
                 self._conn.execute("ALTER TABLE pedidos ADD COLUMN avisado_en REAL")
             if "recordatorio_enviado_en" not in columns:
                 self._conn.execute("ALTER TABLE pedidos ADD COLUMN recordatorio_enviado_en REAL")
+            if "stock_descontado_en" not in columns:
+                self._conn.execute("ALTER TABLE pedidos ADD COLUMN stock_descontado_en REAL")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_pedidos_wa ON pedidos (wa_id, estado)")
             self._conn.commit()
 
@@ -199,3 +201,19 @@ class OrderStore:
 
     def vencer(self, pedido_id: int) -> bool:
         return self._transition("vencer", pedido_id)
+
+    def reclamar_descuento_stock(self, pedido_id: int, ahora: float | None = None) -> bool:
+        ahora = time.time() if ahora is None else ahora
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE pedidos SET stock_descontado_en = ? "
+                "WHERE id = ? AND estado = 'aprobado' AND stock_descontado_en IS NULL",
+                (ahora, pedido_id),
+            )
+            self._conn.commit()
+            return cursor.rowcount == 1
+
+    def liberar_descuento_stock(self, pedido_id: int) -> None:
+        with self._lock:
+            self._conn.execute("UPDATE pedidos SET stock_descontado_en = NULL WHERE id = ?", (pedido_id,))
+            self._conn.commit()

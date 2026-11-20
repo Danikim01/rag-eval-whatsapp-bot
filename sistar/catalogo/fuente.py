@@ -40,9 +40,31 @@ class Variante(BaseModel):
         return value
 
 
+class ItemStock(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    modelo: str = Field(min_length=1)
+    color: str = Field(min_length=1)
+    talle: str = Field(min_length=1)
+    cantidad: Annotated[int, Field(gt=0)]
+
+
+class ResultadoStock(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    aplicados: list[ItemStock] = []
+    faltantes: list[ItemStock] = []
+
+    @property
+    def completo(self) -> bool:
+        return not self.faltantes
+
+
 class FuenteCatalogo(Protocol):
     def buscar_variantes(
         self, modelo: str, color: str | None = None, talle: str | None = None
     ) -> list[Variante]: ...
 
     def listar_variantes(self, categoria: str | None = None) -> list[Variante]: ...
+
+    def descontar_stock(self, items: list[ItemStock]) -> ResultadoStock: ...
