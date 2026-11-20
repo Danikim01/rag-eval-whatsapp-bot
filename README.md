@@ -2,7 +2,7 @@
 
 A retrieval-augmented generation (RAG) pipeline for a small wholesale shop, with an eval harness that scores every change, served as a WhatsApp Cloud API webhook.
 
-The shop in the corpus ("Casa Beltran Mayorista"), its price lists, its sales conditions, and the owner chat are fictional.
+The shop in the corpus ("Sistar"), its price lists, its sales conditions, and the owner chat are fictional.
 The bot is being prepared for production at the business Sistar, so the corpus will move to real data.
 Business data stays out of this repository.
 Git ignores `docs/privacidad.md` and the `modamayor/docs/` corpus, so they exist only on the machine that runs the bot.

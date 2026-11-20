@@ -24,4 +24,10 @@ async def capture_sender(to: str, text: str) -> None:
         fh.write(json.dumps({"to": to, "text": text}, ensure_ascii=False) + "\n")
 
 
-app = create_app(settings, sender=capture_sender, store=MessageStore(DB))
+async def capture_image_sender(to: str, imagen) -> bool:
+    with open(OUTBOX, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"to": to, "image": imagen.url, "caption": imagen.caption}, ensure_ascii=False) + "\n")
+    return True
+
+
+app = create_app(settings, sender=capture_sender, store=MessageStore(DB), image_sender=capture_image_sender)
