@@ -4,10 +4,11 @@ from collections.abc import Awaitable, Callable
 
 from wabot.notifier import Notifier
 from wabot.orders import OrderStore
+from wabot.timing import env_seconds
 
 log = logging.getLogger("wabot")
 
-SWEEP_INTERVAL_SECONDS = 60.0
+SWEEP_INTERVAL_SECONDS = env_seconds("SWEEP_INTERVAL_SECONDS", 60.0)
 EXPIRY_REASON = "No recibimos la confirmación del local a tiempo"
 CLIENT_NAME = "cliente"
 

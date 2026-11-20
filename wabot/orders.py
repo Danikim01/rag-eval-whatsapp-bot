@@ -7,8 +7,10 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel
 
-REMINDER_SECONDS = 2 * 3600
-EXPIRY_SECONDS = 24 * 3600
+from wabot.timing import env_seconds
+
+REMINDER_SECONDS = env_seconds("ORDER_REMINDER_SECONDS", 2 * 3600)
+EXPIRY_SECONDS = env_seconds("ORDER_EXPIRY_SECONDS", 24 * 3600)
 
 
 class PedidoItem(BaseModel):
