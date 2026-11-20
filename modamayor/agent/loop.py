@@ -1,7 +1,9 @@
+import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from modamayor.agent.provider import ToolProvider
+from modamayor.agent.provider import AssistantMessage, ToolCall, ToolProvider
 from modamayor.agent.tools import Tool
 
 MAX_CALLS = 6
@@ -11,6 +13,39 @@ LIMIT_NOTICE = (
 )
 SKIPPED_RESULT = "Error: se alcanzó el límite de llamadas del turno, esta llamada no se ejecutó."
 FALLBACK_TEXT = "No pude completar la consulta. Te derivo con una persona del equipo."
+
+
+_XML_CALL = re.compile(r"^\s*<\s*([A-Za-z_][\w]*)((?:\s+[\w]+\s*=\s*(?:\"[^\"]*\"|'[^']*'))*)\s*/?\s*>\s*(?:</\s*\1\s*>)?\s*$")
+_XML_ATTR = re.compile(r"([\w]+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
+_JSON_CALL = re.compile(r"^\s*<tool_call>\s*(\{.*\})\s*</tool_call>\s*$", re.DOTALL)
+
+
+def _coerce(value: str) -> Any:
+    if re.fullmatch(r"-?\d+", value):
+        return int(value)
+    return value
+
+
+def _leaked_call(text: str, names: dict[str, str]) -> tuple[str, dict[str, Any]] | None:
+    json_match = _JSON_CALL.match(text)
+    if json_match:
+        try:
+            payload = json.loads(json_match.group(1))
+        except ValueError:
+            return None
+        name = names.get(str(payload.get("name", "")).lower())
+        arguments = payload.get("arguments")
+        if name is None or not isinstance(arguments, dict):
+            return None
+        return name, arguments
+    xml_match = _XML_CALL.match(text)
+    if not xml_match:
+        return None
+    name = names.get(xml_match.group(1).lower())
+    if name is None:
+        return None
+    arguments = {m.group(1): _coerce(m.group(2) if m.group(2) is not None else m.group(3)) for m in _XML_ATTR.finditer(xml_match.group(2))}
+    return name, arguments
 
 
 @dataclass(frozen=True)
@@ -41,10 +76,15 @@ def run_turn(
     history = [dict(m) for m in messages]
     tools_by_name = {t.name: t for t in tools}
     specs = [t.spec() for t in tools]
+    names = {t.name.lower(): t.name for t in tools}
     made = 0
 
     while True:
         reply = provider.chat(history, specs)
+        if not reply.tool_calls:
+            leaked = _leaked_call(reply.text, names)
+            if leaked is not None:
+                reply = AssistantMessage("", [ToolCall(id=f"leaked_{made}", name=leaked[0], arguments=leaked[1])])
         if not reply.tool_calls:
             return TurnResult(reply.text, made, False, history)
 

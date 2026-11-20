@@ -154,3 +154,52 @@ def test_input_messages_are_not_mutated():
     messages = [{"role": "user", "content": "x"}]
     run_turn(messages, [make_tool()], ScriptedProvider([AssistantMessage(text="ok")]))
     assert messages == [{"role": "user", "content": "x"}]
+
+
+def test_tool_call_written_as_xml_text_is_executed_not_returned():
+    provider = ScriptedProvider(
+        [
+            AssistantMessage(text='<Cotizar modelo="remera" cantidad="2"/>'),
+            AssistantMessage(text="son 2 remeras"),
+        ]
+    )
+    result = run_turn([{"role": "user", "content": "cotizame"}], [make_tool()], provider)
+    assert result.text == "son 2 remeras"
+    assert result.tool_calls_made == 1
+    tool_msg = provider.seen[1][0][-1]
+    assert tool_msg["role"] == "tool"
+    assert tool_msg["content"] == "remera x2"
+
+
+def test_tool_call_written_as_json_text_is_executed():
+    provider = ScriptedProvider(
+        [
+            AssistantMessage(text='<tool_call>{"name": "cotizar", "arguments": {"modelo": "remera", "cantidad": 3}}</tool_call>'),
+            AssistantMessage(text="son 3 remeras"),
+        ]
+    )
+    result = run_turn([{"role": "user", "content": "cotizame"}], [make_tool()], provider)
+    assert result.text == "son 3 remeras"
+    assert provider.seen[1][0][-1]["content"] == "remera x3"
+
+
+def test_bare_xml_tool_call_without_arguments_is_executed():
+    provider = ScriptedProvider(
+        [AssistantMessage(text="<Cotizar/>"), AssistantMessage(text="falta el modelo")]
+    )
+    result = run_turn([{"role": "user", "content": "x"}], [make_tool()], provider)
+    assert result.tool_calls_made == 1
+    assert provider.seen[1][0][-1]["content"].startswith("Error")
+
+
+def test_ordinary_text_with_angle_brackets_is_left_alone():
+    provider = ScriptedProvider([AssistantMessage(text="Entre <b>10</b> y 20 unidades")])
+    result = run_turn([{"role": "user", "content": "x"}], [make_tool()], provider)
+    assert result.text == "Entre <b>10</b> y 20 unidades"
+    assert result.tool_calls_made == 0
+
+
+def test_unknown_xml_tag_is_left_alone():
+    provider = ScriptedProvider([AssistantMessage(text='<borrar_todo x="1"/>')])
+    result = run_turn([{"role": "user", "content": "x"}], [make_tool()], provider)
+    assert result.tool_calls_made == 0

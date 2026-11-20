@@ -89,7 +89,7 @@ def main() -> None:
     today = payload["as_of"] if args.quote else None
     if args.full:
         def respond(q: str) -> str:
-            return reply(q, [], "5491100000000", retriever, generate, today=today, facts=facts, k=args.k)
+            return reply(q, [], "5491100000000", retriever, generate, today=today, facts=facts, k=args.k).texto
     else:
         def respond(q: str) -> str:
             return answer(q, retriever, k=args.k, today=today, facts=facts, generate=generate)
