@@ -1,0 +1,103 @@
+import pytest
+
+from wabot.orders import OrderStore, PedidoItem
+
+
+@pytest.fixture
+def store(tmp_path):
+    return OrderStore(str(tmp_path / "orders.db"))
+
+
+def items():
+    return [PedidoItem(modelo="Remera", color="Negro", talle="M", cantidad=6, precio=1000)]
+
+
+def test_crear_borrador_guarda_items_y_total(store):
+    pedido = store.crear_borrador("111", items(), 6000, ahora=100)
+    assert pedido.estado == "borrador"
+    assert pedido.total == 6000
+    assert pedido.items == items()
+    assert pedido.reemplaza_a is None
+    assert store.get(pedido.id) == pedido
+
+
+def test_borrador_abierto_es_del_cliente(store):
+    store.crear_borrador("111", items(), 6000, ahora=100)
+    assert store.borrador_abierto("222") is None
+    assert store.borrador_abierto("111").estado == "borrador"
+
+
+def test_nuevo_borrador_cancela_el_anterior_y_lo_referencia(store):
+    viejo = store.crear_borrador("111", items(), 6000, ahora=100)
+    nuevo = store.crear_borrador("111", items(), 7000, ahora=200)
+    assert nuevo.reemplaza_a == viejo.id
+    assert store.get(viejo.id).estado == "cancelado"
+    assert store.borrador_abierto("111").id == nuevo.id
+
+
+def test_nuevo_borrador_no_toca_pedidos_pendientes(store):
+    primero = store.crear_borrador("111", items(), 6000, ahora=100)
+    store.confirmar(primero.id, ahora=150)
+    segundo = store.crear_borrador("111", items(), 7000, ahora=200)
+    assert segundo.reemplaza_a is None
+    assert store.get(primero.id).estado == "pendiente"
+
+
+def test_confirmar_pasa_a_pendiente_con_plazos(store):
+    pedido = store.crear_borrador("111", items(), 6000, ahora=100)
+    assert store.confirmar(pedido.id, ahora=1000) is True
+    confirmado = store.get(pedido.id)
+    assert confirmado.estado == "pendiente"
+    assert confirmado.recordado_en == 1000 + 2 * 3600
+    assert confirmado.vence_en == 1000 + 24 * 3600
+
+
+def test_confirmar_es_idempotente(store):
+    pedido = store.crear_borrador("111", items(), 6000, ahora=100)
+    assert store.confirmar(pedido.id, ahora=1000) is True
+    assert store.confirmar(pedido.id, ahora=2000) is False
+    assert store.get(pedido.id).vence_en == 1000 + 24 * 3600
+
+
+def test_cancelar_solo_borradores(store):
+    pedido = store.crear_borrador("111", items(), 6000, ahora=100)
+    assert store.cancelar(pedido.id) is True
+    assert store.get(pedido.id).estado == "cancelado"
+    assert store.cancelar(pedido.id) is False
+
+
+def test_cancelar_no_toca_pendientes(store):
+    pedido = store.crear_borrador("111", items(), 6000, ahora=100)
+    store.confirmar(pedido.id, ahora=100)
+    assert store.cancelar(pedido.id) is False
+    assert store.get(pedido.id).estado == "pendiente"
+
+
+@pytest.mark.parametrize("accion,estado", [("aprobar", "aprobado"), ("rechazar", "rechazado"), ("vencer", "vencido")])
+def test_resolver_pendiente_una_sola_vez(store, accion, estado):
+    pedido = store.crear_borrador("111", items(), 6000, ahora=100)
+    store.confirmar(pedido.id, ahora=100)
+    assert getattr(store, accion)(pedido.id) is True
+    assert store.get(pedido.id).estado == estado
+    assert getattr(store, accion)(pedido.id) is False
+    for otra in ("aprobar", "rechazar", "vencer"):
+        assert getattr(store, otra)(pedido.id) is False
+    assert store.get(pedido.id).estado == estado
+
+
+@pytest.mark.parametrize("accion", ["aprobar", "rechazar", "vencer"])
+def test_un_borrador_no_se_resuelve(store, accion):
+    pedido = store.crear_borrador("111", items(), 6000, ahora=100)
+    assert getattr(store, accion)(pedido.id) is False
+    assert store.get(pedido.id).estado == "borrador"
+
+
+def test_get_inexistente(store):
+    assert store.get(999) is None
+    assert store.aprobar(999) is False
+
+
+def test_persiste_entre_instancias(tmp_path):
+    path = str(tmp_path / "orders.db")
+    pedido = OrderStore(path).crear_borrador("111", items(), 6000, ahora=100)
+    assert OrderStore(path).get(pedido.id) == pedido

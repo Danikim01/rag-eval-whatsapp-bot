@@ -1,7 +1,7 @@
 from modamayor.scoring import HANDOFF_MARKER
 
 
-def build_system_prompt(today: str | None, with_stock: bool = False) -> str:
+def build_system_prompt(today: str | None, with_stock: bool = False, with_pedidos: bool = False) -> str:
     lines = [
         "Sos el asistente de WhatsApp de un negocio mayorista de ropa. "
         "Respondé en español rioplatense, breve y claro.",
@@ -29,6 +29,19 @@ def build_system_prompt(today: str | None, with_stock: bool = False) -> str:
             "Si el cliente pide el catálogo, la lista de prendas o una categoría, llamá listar_catalogo una sola vez, con categoria solo si la nombró, y no escribas el listado: lo arma el sistema. "
             "Si listar_catalogo dice que la categoría no existe, preguntale al cliente cuál quiere usando las categorías que devolvió. "
             "Si el cliente pide fotos de todo un catálogo o categoría, llamá listar_catalogo y dejá que el cliente elija la prenda; no uses mostrar_producto con todas."
+        )
+    if with_pedidos:
+        lines = [
+            l.replace(
+                "la confirmación la hace una persona del equipo.",
+                "el borrador lo arma armar_borrador_pedido, el cliente confirma con un sí y la aprobación la hace una persona del equipo.",
+            ).replace("consulta de stock,", "consulta de stock, pedidos,")
+            for l in lines
+        ]
+        lines.append(
+            "Si el cliente quiere comprar y dijo modelo, color, talle y cantidad de cada prenda, llamá armar_borrador_pedido una sola vez con todas las prendas. "
+            "Si falta algún dato, preguntáselo en un solo mensaje, sin asumir nada. "
+            "Nunca confirmes un pedido vos: el resumen y el total los arma el sistema y el cliente confirma con un sí. No repitas el resumen ni calcules totales."
         )
     if today:
         lines.append(f"Fecha de hoy: {today}")

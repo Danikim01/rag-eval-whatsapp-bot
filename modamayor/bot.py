@@ -14,19 +14,29 @@ from modamayor.agent.tools_catalog import (
 )
 from modamayor.agent.tools_listado import LISTADO_DOWN_NOTICE, build_listar_catalogo
 from modamayor.agent.fotos_enviadas import FotosEnviadas
+from modamayor.agent.tools_pedido import build_armar_borrador
 from modamayor.agent.tools_producto import FotosPorColor, build_mostrar_producto
 from modamayor.agent.tools_stock import STOCK_ASK_ALL, STOCK_DOWN_NOTICE, build_consultar_stock, client_text, es_consulta_stock
 from modamayor.catalogo.fuente import FuenteCatalogo
 from modamayor.rag import Retriever, answer
 from modamayor.respuesta import Respuesta
 from modamayor.triage import History, clarify_message, handoff_message, triage
+from wabot.orders import OrderStore
 
 HANDOFF_REASON = "consulta que el asistente no puede resolver"
 HISTORY_TURNS = 6
 PHOTOS_FALLBACK = "Acá tenés las fotos."
 EMPTY_REPLY_FALLBACK = "Perdoná, no pude procesar tu consulta. ¿Me la repetís?"
 
-CLIENT_TEXT_TOOLS = {"consultar_stock", "listar_catalogo"}
+CLIENT_TEXT_TOOLS = {"consultar_stock", "listar_catalogo", "armar_borrador_pedido"}
+
+YES_PATTERN = re.compile(
+    r"^\W*(si|sí|dale|ok|okey|oka|confirmo|confirmar|confirmado|de acuerdo|listo)(\W+(confirmo|dale|gracias))?\W*$",
+    re.IGNORECASE,
+)
+NO_PATTERN = re.compile(r"^\W*(no|no gracias|cancelar|cancela|cancelalo|mejor no)\W*$", re.IGNORECASE)
+PEDIDO_CONFIRMADO = "Listo, tu pedido quedó enviado a aprobación. Te avisamos apenas lo revise una persona del equipo."
+PEDIDO_CANCELADO = "Listo, cancelé el pedido. Si querés armar otro, decime qué necesitás."
 
 _DEFAULT_HANDOFF_STORE: dict[str, float] = {}
 
@@ -59,6 +69,7 @@ def _agent_reply(
     catalogo: FuenteCatalogo | None = None,
     fotos: FotosPorColor | None = None,
     enviadas: FotosEnviadas | None = None,
+    orders: OrderStore | None = None,
 ) -> Respuesta:
     collector = MediaCollector()
     tools: list[Tool] = [
@@ -71,8 +82,10 @@ def _agent_reply(
         tools.append(build_consultar_stock(catalogo, pregunta=question))
         tools.append(build_mostrar_producto(catalogo, collector, fotos, enviadas, conversation_id))
         tools.append(build_listar_catalogo(catalogo))
+        if orders is not None:
+            tools.append(build_armar_borrador(catalogo, orders, conversation_id, pregunta=question))
     messages = [
-        {"role": "system", "content": build_system_prompt(today, with_stock=catalogo is not None)},
+        {"role": "system", "content": build_system_prompt(today, with_stock=catalogo is not None, with_pedidos=catalogo is not None and orders is not None)},
         *_history_messages(history),
         {"role": "user", "content": question},
     ]
@@ -126,6 +139,19 @@ def _catalog_action(action: str, question: str, catalogo: FuenteCatalogo | None)
     return action
 
 
+def _resolver_borrador(question: str, conversation_id: str, orders: OrderStore) -> str | None:
+    es_si = YES_PATTERN.match(question) is not None
+    es_no = NO_PATTERN.match(question) is not None
+    if not (es_si or es_no):
+        return None
+    borrador = orders.borrador_abierto(conversation_id)
+    if borrador is None:
+        return None
+    if es_si:
+        return PEDIDO_CONFIRMADO if orders.confirmar(borrador.id) else None
+    return PEDIDO_CANCELADO if orders.cancelar(borrador.id) else None
+
+
 def reply(
     question: str,
     history: History,
@@ -141,7 +167,12 @@ def reply(
     catalogo: FuenteCatalogo | None = None,
     fotos: FotosPorColor | None = None,
     enviadas: FotosEnviadas | None = None,
+    orders: OrderStore | None = None,
 ) -> Respuesta:
+    if orders is not None:
+        resuelto = _resolver_borrador(question, conversation_id, orders)
+        if resuelto is not None:
+            return Respuesta(resuelto)
     if provider is not None and catalogo is not None and ORDER_PATTERN.search(question):
         return Respuesta(ORDER_REDIRECT.format(owner=owner_number))
     action = triage(question, history, generate)
@@ -155,5 +186,5 @@ def reply(
         return Respuesta(answer(question, retriever, k=k, today=today, generate=generate, facts=facts, history=history))
     store = _DEFAULT_HANDOFF_STORE if handoff_store is None else handoff_store
     return _agent_reply(
-        question, history, owner_number, retriever, provider, today, facts, k, conversation_id, store, catalogo, fotos, enviadas
+        question, history, owner_number, retriever, provider, today, facts, k, conversation_id, store, catalogo, fotos, enviadas, orders
     )

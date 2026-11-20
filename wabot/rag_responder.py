@@ -13,9 +13,10 @@ from modamayor.llm import build_embedder, build_generator
 from modamayor.rag import Retriever
 from modamayor.respuesta import Respuesta
 from modamayor.run_eval import FACTS_PATH
+from wabot.orders import OrderStore
 
 
-def build_responder(owner_number: str):
+def build_responder(owner_number: str, orders: OrderStore | None = None):
     today = os.environ.get("WABOT_TODAY") or date.today().isoformat()
     facts = load_facts(FACTS_PATH)
     generate = build_generator()
@@ -26,6 +27,6 @@ def build_responder(owner_number: str):
     retriever = Retriever(chromadb.EphemeralClient(), build_embedder(), "modamayor", build_chunks(facts, today))
 
     def respond(text: str, history: list[tuple[str, str]], conversation: str) -> Respuesta:
-        return reply(text, history, owner_number, retriever, generate, today=today, facts=facts, provider=provider, catalogo=catalogo, conversation_id=conversation, fotos=fotos, enviadas=enviadas)
+        return reply(text, history, owner_number, retriever, generate, today=today, facts=facts, provider=provider, catalogo=catalogo, conversation_id=conversation, fotos=fotos, enviadas=enviadas, orders=orders)
 
     return respond

@@ -80,9 +80,10 @@ def create_app(
         settings.access_token, settings.phone_number_id, settings.graph_api_version
     )
     if responder is None:
+        from wabot.orders import OrderStore
         from wabot.rag_responder import build_responder
 
-        responder = build_responder(settings.owner_phone_number)
+        responder = build_responder(settings.owner_phone_number, OrderStore(settings.db_path))
     in_flight: set[str] = set()
     chat_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
     limiter = SlidingWindowLimiter(RATE_LIMIT_MESSAGES, RATE_LIMIT_WINDOW_SECONDS, clock)
