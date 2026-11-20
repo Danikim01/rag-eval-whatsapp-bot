@@ -28,8 +28,8 @@ Curva remeras: 3 S - 3 M - 3 L - 3 XL
 Talles jean hombre: 38 al 48
 """
 
-CHAT = """[28/10/2026 09:12] Beltran: ojo con lo siguiente
-[28/10/2026 09:13] Beltran: el descuento ya no es 10, es 8%
+CHAT = """[28/10/2026 09:12] Alejandro: ojo con lo siguiente
+[28/10/2026 09:13] Alejandro: el descuento ya no es 10, es 8%
 [29/10/2026 10:00] Marcela: ok
 """
 
@@ -64,7 +64,7 @@ def test_chat_one_chunk_per_message_with_iso_date():
     assert chunks[0].date == "2026-10-28"
     assert chunks[2].date == "2026-10-29"
     assert "8%" in chunks[1].text
-    assert "Beltran" in chunks[1].text
+    assert "Alejandro" in chunks[1].text
 
 
 def test_chat_continuation_lines_join_previous_message():

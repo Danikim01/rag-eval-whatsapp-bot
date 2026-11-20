@@ -119,3 +119,133 @@ def test_ac7_talles_del_mismo_color_comparten_foto():
     cat, _, _ = build()
     fotos = {v.foto_url for v in cat.buscar_variantes("remera básica", color="rojo")}
     assert fotos == {"https://example.com/fotos/remera-basica-rojo.jpg"}
+
+
+def test_respuesta_basura_no_pisa_la_cache():
+    cat, fetcher, reloj = build()
+    assert cat.buscar_variantes("jean recto")
+    fetcher.texto = "<html>Inicia sesion</html>"
+    reloj.now = 120.0
+    assert cat.buscar_variantes("jean recto")
+
+
+def test_respuesta_basura_sin_cache_es_fuente_caida():
+    cat, _, _ = build("<html>Inicia sesion</html>")
+    with pytest.raises(FuenteNoDisponible):
+        cat.buscar_variantes("jean recto")
+
+
+def test_csv_vacio_sin_cache_es_fuente_caida():
+    cat, _, _ = build(HEADER)
+    with pytest.raises(FuenteNoDisponible):
+        cat.buscar_variantes("jean recto")
+
+
+def test_fuente_caida_con_cache_no_reintenta_en_cada_consulta():
+    cat, fetcher, reloj = build()
+    cat.buscar_variantes("jean recto")
+    fetcher.fail = True
+    reloj.now = 120.0
+    cat.buscar_variantes("jean recto")
+    cat.buscar_variantes("jean recto")
+    cat.buscar_variantes("jean recto")
+    assert fetcher.calls == 2
+
+
+def test_fuente_se_recupera_tras_caida():
+    cat, fetcher, reloj = build()
+    cat.buscar_variantes("jean recto")
+    fetcher.fail = True
+    reloj.now = 120.0
+    cat.buscar_variantes("jean recto")
+    fetcher.fail = False
+    reloj.now = 200.0
+    cat.buscar_variantes("jean recto")
+    assert fetcher.calls == 3
+
+
+def _csv_categorias() -> str:
+    filas = [
+        "Pollera tubo,negro,M,5,12000,Polleras,x,",
+        "Pollera mini,azul,M,5,9000,Polleras,x,",
+        "Blazer clasico,negro,M,5,30000,Blazers,x,",
+        "Campera pu,marron,M,5,40000,Camperas,x,",
+    ]
+    return HEADER + "\n".join(filas) + "\n"
+
+
+@pytest.mark.parametrize("pedido", ["Polleras", "pollera", "POLLERAS", "polleras "])
+def test_listar_categoria_tolerante(pedido):
+    cat, _, _ = build(_csv_categorias())
+    assert {v.modelo for v in cat.listar_variantes(pedido)} == {"Pollera tubo", "Pollera mini"}
+
+
+def test_listar_categoria_con_tildes_y_singular():
+    cat, _, _ = build(HEADER + "Vestido largo,rojo,M,5,1000,Vestidos fiesta,x,\n")
+    assert len(cat.listar_variantes("vestido fiesta")) == 1
+    assert len(cat.listar_variantes("VESTIDOS FIESTA")) == 1
+    cat2, _, _ = build(HEADER + "Camison largo,rojo,M,5,1000,Camisón,x,\n")
+    assert len(cat2.listar_variantes("camison")) == 1
+
+
+def test_listar_categoria_inexistente_devuelve_vacio():
+    cat, _, _ = build(_csv_categorias())
+    assert cat.listar_variantes("zapatos") == []
+
+
+def test_listar_sin_categoria_devuelve_todo():
+    cat, _, _ = build(_csv_categorias())
+    assert len(cat.listar_variantes()) == 4
+    assert len(cat.listar_variantes(None)) == 4
+
+
+def test_listar_fuente_caida_sin_cache():
+    cat, fetcher, _ = build(_csv_categorias())
+    fetcher.fail = True
+    with pytest.raises(FuenteNoDisponible):
+        cat.listar_variantes()
+
+
+def test_listar_fuente_caida_con_cache():
+    cat, fetcher, reloj = build(_csv_categorias())
+    assert len(cat.listar_variantes()) == 4
+    fetcher.fail = True
+    reloj.now = 1000.0
+    assert len(cat.listar_variantes("polleras")) == 2
+
+
+def _csv_polleras() -> str:
+    return HEADER + (
+        "Pollera mini engomado,Negro,U,3,5000,polleras,x,\n"
+        "Pollera mini engomado,Beige,U,2,5000,polleras,x,\n"
+        "Pollera larga,Negro,U,1,6000,polleras,x,\n"
+        "Pollera larga,Rojo,U,1,6000,polleras,x,\n"
+    )
+
+
+def test_ac1_color_en_medio_del_nombre_encuentra_el_modelo():
+    cat, _, _ = build(_csv_polleras())
+    encontradas = cat.buscar_variantes("pollera negra engomado")
+    assert [(v.modelo, v.color) for v in encontradas] == [("Pollera mini engomado", "Negro")]
+
+
+def test_ac1_color_al_final_filtra_por_color():
+    cat, _, _ = build(_csv_polleras())
+    encontradas = cat.buscar_variantes("pollera mini engomado negro")
+    assert [(v.modelo, v.color) for v in encontradas] == [("Pollera mini engomado", "Negro")]
+
+
+def test_ac1_color_inexistente_en_el_modelo_devuelve_vacio():
+    cat, _, _ = build(_csv_polleras())
+    assert cat.buscar_variantes("pollera engomado rojo") == []
+
+
+def test_ac1_sin_color_en_la_consulta_no_filtra():
+    cat, _, _ = build(_csv_polleras())
+    assert len(cat.buscar_variantes("pollera mini engomado")) == 2
+
+
+def test_ac2_parametro_color_compara_por_raiz():
+    cat, _, _ = build(_csv_polleras())
+    assert [v.color for v in cat.buscar_variantes("pollera mini engomado", color="negra")] == ["Negro"]
+    assert [v.color for v in cat.buscar_variantes("pollera mini engomado", color="Beiges")] == ["Beige"]
