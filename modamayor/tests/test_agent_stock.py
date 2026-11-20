@@ -64,9 +64,8 @@ def test_no_stock_number_leaks():
 def test_missing_cantidad_asks_for_it_without_verdict():
     t = tool([variante("Remera basica", "negro", "M", 14)])
     out = t.run({"modelo": "Remera basica"})
-    assert "necesito que me digas" in out and "cantidad" in out
-    assert "hay stock" not in out.lower()
-    assert "14" not in out
+    assert "cuántas" in out.lower()
+    assert "hay stock para" not in out.lower()
 
 
 def test_cantidad_zero_and_above_limit_rejected():
@@ -113,18 +112,38 @@ def multi():
     ])
 
 
-def test_asks_color_and_talle_and_cantidad_when_all_missing():
+def test_asks_color_first_when_several_colors():
     out = multi().run({"modelo": "Remera basica"})
     assert "color (opciones: azul, rojo)" in out
-    assert "talle (opciones: L, M, S)" in out
-    assert "cantidad" in out
     assert "Hay stock" not in out
 
 
-def test_asks_only_what_is_missing():
-    out = multi().run({"modelo": "Remera basica", "color": "azul", "cantidad": 3})
-    assert "talle (opciones: L, M)" in out
-    assert "color" not in out and "cantidad" not in out
+def test_lists_sizes_with_enough_stock_when_talle_missing():
+    out = multi().run({"modelo": "Remera basica", "color": "azul", "cantidad": 16})
+    assert "M (20)" in out and "L (15)" not in out
+
+
+def test_lists_stock_per_size_when_no_cantidad():
+    out = multi().run({"modelo": "Remera basica", "color": "azul"})
+    assert "L: 15" in out and "M: 20" in out
+
+
+def test_no_size_reaches_quantity():
+    out = multi().run({"modelo": "Remera basica", "color": "azul", "cantidad": 50})
+    assert "Ningún talle" in out and "M: 20" in out
+
+
+def test_tela_in_color_field_is_ignored():
+    t = tool([variante("Pantalon chupin bengalina", "Marino", "T1", 10), variante("Pantalon chupin bengalina", "Marino", "T2", 10)])
+    out = t.run({"modelo": "Pantalon chupin", "color": "bengalina", "cantidad": 14})
+    assert "no viene en color" not in out
+    assert "Ningún talle" in out
+
+
+def test_single_color_autofilled():
+    t = tool([variante("Pantalon chupin", "Marino", "T1", 10), variante("Pantalon chupin", "Marino", "T2", 10)])
+    out = t.run({"modelo": "Pantalon chupin", "cantidad": 5})
+    assert "T1 (10)" in out and "T2 (10)" in out
 
 
 def test_asks_color_only_when_talle_and_cantidad_given():

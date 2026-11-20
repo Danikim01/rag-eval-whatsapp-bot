@@ -185,7 +185,7 @@ def test_stock_tool_text_is_returned_verbatim_over_model_text():
     out = reply("tenes remeras?", [], OWNER, FakeRetriever(), make_generate("answer"),
                 provider=provider, conversation_id="s1", handoff_store={}, catalogo=cat)
     assert "derive" not in out
-    assert "color" in out and "cantidad" in out
+    assert "color" in out
     assert "[RESPUESTA_AL_CLIENTE]" not in out
 
 

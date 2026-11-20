@@ -47,6 +47,11 @@ def _history_messages(history: History) -> list[dict[str, str]]:
     ]
 
 
+def _contexto_cliente(question: str, history: History) -> str:
+    previos = [content for role, content in history[-HISTORY_TURNS:] if role == "user"]
+    return " ".join([*previos[-3:], question])
+
+
 def _last_client_text(messages: list[dict]) -> str | None:
     for m in reversed(messages):
         if m.get("role") == "tool" and m.get("name") in CLIENT_TEXT_TOOLS:
@@ -70,16 +75,17 @@ def _agent_reply(
     orders: OrderStore | None = None,
 ) -> Respuesta:
     collector = MediaCollector()
+    contexto = _contexto_cliente(question, history)
     tools: list[Tool] = [
         build_buscar_info(retriever, k),
         build_derivar_a_humano(conversation_id, store=handoff_store),
     ]
     if catalogo is not None:
-        tools.append(build_consultar_stock(catalogo, pregunta=question))
+        tools.append(build_consultar_stock(catalogo, pregunta=contexto))
         tools.append(build_mostrar_producto(catalogo, collector, fotos, enviadas, conversation_id))
         tools.append(build_listar_catalogo(catalogo))
         if orders is not None:
-            tools.append(build_armar_borrador(catalogo, orders, conversation_id, pregunta=question))
+            tools.append(build_armar_borrador(catalogo, orders, conversation_id, pregunta=contexto))
     messages = [
         {"role": "system", "content": build_system_prompt(today, with_stock=catalogo is not None, with_pedidos=catalogo is not None and orders is not None)},
         *_history_messages(history),

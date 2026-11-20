@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field
 
 from modamayor.agent.tools import Tool
 from modamayor.agent.tools_catalog import MAX_UNITS
-from modamayor.agent.tools_stock import CLIENT_MARK, _filtrar, _mencionada, _opciones, _palabras
+from modamayor.agent.tools_stock import CLIENT_MARK, _filtrar, _mencionada, _opciones, _palabras, _stock_por_talle, sin_tela
 from modamayor.catalogo.fuente import FuenteCatalogo, Variante
 from modamayor.catalogo.sheet import normalizar
 from wabot.orders import OrderStore, PedidoItem
@@ -13,8 +13,8 @@ MAX_ITEMS = 10
 
 class ItemPedido(BaseModel):
     modelo: str = Field(min_length=1, max_length=100, description="Solo el nombre del modelo, sin color ni talle")
-    color: str = Field(min_length=1, max_length=50, description="Color que dijo el cliente")
-    talle: str = Field(min_length=1, max_length=20, description="Talle que dijo el cliente")
+    color: str | None = Field(default=None, min_length=1, max_length=50, description="Color que dijo el cliente, nunca la tela (bengalina, engomado). Omitir si no lo dijo")
+    talle: str | None = Field(default=None, min_length=1, max_length=20, description="Talle que dijo el cliente. Omitir si no lo dijo")
     cantidad: int = Field(ge=1, le=MAX_UNITS, description="Unidades que dijo el cliente")
 
 
@@ -43,13 +43,25 @@ def build_armar_borrador(fuente: FuenteCatalogo, orders: OrderStore, conversacio
             return None, f"'{item.modelo}' puede ser: {', '.join(modelos)}. ¿Cuál querés?"
         modelo = modelos[0]
         colores = _opciones([v.color for v in variantes])
-        variantes = _filtrar(variantes, "color", item.color)
-        if not variantes:
-            return None, f"{modelo} no viene en color {item.color}. Colores: {', '.join(colores)}."
+        color = sin_tela(item.color, variantes, "color")
+        if color is not None:
+            variantes = _filtrar(variantes, "color", color)
+            if not variantes:
+                return None, f"{modelo} no viene en color {color}. Colores: {', '.join(colores)}."
+        elif len(colores) > 1:
+            return None, f"Falta el color de {modelo}. Colores: {', '.join(colores)}."
         talles = _opciones([v.talle for v in variantes])
-        variantes = _filtrar(variantes, "talle", item.talle)
-        if not variantes:
-            return None, f"{modelo} no viene en talle {item.talle}. Talles: {', '.join(talles)}."
+        if item.talle is not None:
+            variantes = _filtrar(variantes, "talle", item.talle)
+            if not variantes:
+                return None, f"{modelo} no viene en talle {item.talle}. Talles: {', '.join(talles)}."
+        elif len(talles) > 1:
+            por_talle = _stock_por_talle(variantes)
+            alcanzan = ", ".join(f"{t} ({n})" for t, n in por_talle.items() if n >= item.cantidad)
+            if alcanzan:
+                return None, f"Falta el talle de {modelo}. Talles con stock para {item.cantidad}: {alcanzan}."
+            todos = ", ".join(f"{t}: {n}" for t, n in por_talle.items())
+            return None, f"Falta el talle de {modelo} y ninguno llega a {item.cantidad} unidades. Stock por talle: {todos}."
         return (
             PedidoItem(
                 modelo=modelo,
@@ -73,7 +85,7 @@ def build_armar_borrador(fuente: FuenteCatalogo, orders: OrderStore, conversacio
         return sum(v.unidades for v in variantes)
 
     def armar_borrador_pedido(args: ArmarBorradorArgs) -> str:
-        """Arma el borrador del pedido con los items que el cliente pidio y le muestra el resumen con el total para que lo confirme. Solo usala cuando el cliente dijo modelo, color, talle y cantidad de cada prenda. No confirma nada: el cliente confirma con un si. Args: items (lista de modelo, color, talle y cantidad)."""
+        """Arma el borrador del pedido con los items que el cliente pidio y le muestra el resumen con el total para que lo confirme. Usala apenas el cliente diga modelo y cantidad. El color y el talle son opcionales: si el modelo tiene un solo color o talle se completan solos, y si faltan la tool devuelve las opciones con stock para que se las preguntes. El color nunca es la tela. No confirma nada: el cliente confirma con un si. Args: items (lista de modelo, color, talle y cantidad)."""
         try:
             resueltos: list[PedidoItem] = []
             errores: list[str] = []
@@ -90,7 +102,7 @@ def build_armar_borrador(fuente: FuenteCatalogo, orders: OrderStore, conversacio
                 agrupados[clave] = r if previo is None else r.model_copy(update={"cantidad": previo.cantidad + r.cantidad})
             for r in agrupados.values():
                 if disponible(r) < r.cantidad:
-                    errores.append(f"No hay stock suficiente de {r.modelo} {r.color} {r.talle} para {r.cantidad} unidades.")
+                    errores.append(f"No hay stock suficiente de {r.modelo} {r.color} {r.talle} para {r.cantidad} unidades (hay {disponible(r)}).")
         except Exception:
             return PEDIDO_DOWN_NOTICE
         if errores:

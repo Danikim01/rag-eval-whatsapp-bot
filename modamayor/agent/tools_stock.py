@@ -63,13 +63,41 @@ def _opciones(valores: list[str]) -> list[str]:
     return sorted(vistos.values(), key=normalizar)
 
 
+def sin_tela(valor: str | None, variantes: list[Variante], campo: str = "color") -> str | None:
+    if valor is None:
+        return None
+    reales = {normalizar(getattr(v, campo)) for v in variantes}
+    if normalizar(valor) in reales:
+        return valor
+    palabras = set(_palabras(valor))
+    conocidas = {w for v in variantes for w in _palabras(v.modelo + " " + v.subcategoria.replace("-", " "))}
+    if palabras and all(_mencionada(w, conocidas) or w in conocidas for w in palabras):
+        return None
+    return valor
+
+
+def _stock_por_talle(variantes: list[Variante]) -> dict[str, int]:
+    por_talle: dict[str, int] = {}
+    nombres: dict[str, str] = {}
+    for v in variantes:
+        clave = normalizar(v.talle)
+        nombres.setdefault(clave, v.talle)
+        por_talle[clave] = por_talle.get(clave, 0) + v.unidades
+    return {nombres[k]: n for k, n in sorted(por_talle.items(), key=lambda kv: _clave_talle(nombres[kv[0]]))}
+
+
+def _clave_talle(talle: str) -> tuple[int, str]:
+    m = re.search(r"\d+", talle)
+    return (int(m.group()) if m else 0, talle)
+
+
 def _filtrar(variantes: list[Variante], campo: str, pedido: str) -> list[Variante]:
     return [v for v in variantes if normalizar(getattr(v, campo)) == normalizar(pedido)]
 
 
 def build_consultar_stock(fuente: FuenteCatalogo, pregunta: str = "") -> Tool:
     def consultar_stock(args: ConsultarStockArgs) -> str:
-        """Responde si hay o no hay stock para la cantidad pedida, sin revelar el stock exacto. Si falta algun dato (color, talle o cantidad) lo pide y hay que preguntarselo al cliente. Args: modelo (solo el nombre, sin color ni talle), color (opcional), talle (opcional), cantidad (opcional, solo si el cliente la dijo)."""
+        """Informa el stock de un modelo. Sin talle devuelve el stock de cada talle (con la cantidad, solo los talles que alcanzan). Con talle y cantidad dice si alcanza. Si falta el color y hay varios lo pide. El color es solo un color (negro, marino, beige), nunca la tela (bengalina, engomado). Args: modelo (solo el nombre, sin color ni talle), color (opcional), talle (opcional), cantidad (opcional, solo si el cliente la dijo)."""
         try:
             variantes = fuente.buscar_variantes(args.modelo)
         except Exception:
@@ -91,28 +119,39 @@ def build_consultar_stock(fuente: FuenteCatalogo, pregunta: str = "") -> Tool:
         modelo = modelos[0]
 
         colores = _opciones([v.color for v in variantes])
-        if colores and args.color is not None:
-            variantes = _filtrar(variantes, "color", args.color)
+        color = sin_tela(args.color, variantes, "color")
+        if colores and color is not None:
+            variantes = _filtrar(variantes, "color", color)
             if not variantes:
-                return CLIENT_MARK + f"{modelo} no viene en color {args.color}. Los colores disponibles son: {', '.join(colores)}. ¿Cuál querés?"
+                return CLIENT_MARK + f"{modelo} no viene en color {color}. Los colores disponibles son: {', '.join(colores)}. ¿Cuál querés?"
+        talle = args.talle
         talles = _opciones([v.talle for v in variantes])
-        if talles and args.talle is not None:
-            variantes = _filtrar(variantes, "talle", args.talle)
+        if talles and talle is not None:
+            variantes = _filtrar(variantes, "talle", talle)
             if not variantes:
-                return CLIENT_MARK + f"{modelo} no viene en talle {args.talle}. Los talles disponibles son: {', '.join(talles)}. ¿Cuál querés?"
+                return CLIENT_MARK + f"{modelo} no viene en talle {talle}. Los talles disponibles son: {', '.join(talles)}. ¿Cuál querés?"
 
-        faltan: list[str] = []
-        if len(colores) > 1 and args.color is None:
-            faltan.append(f"color (opciones: {', '.join(colores)})")
-        if len(talles) > 1 and args.talle is None:
-            faltan.append(f"talle (opciones: {', '.join(talles)})")
+        if len(colores) > 1 and color is None:
+            return CLIENT_MARK + f"Para chequear el stock de {modelo} necesito que me digas el color (opciones: {', '.join(colores)}). ¿Cuál querés?"
+
+        detalle = " ".join(p for p in (modelo, color or "", talle or "") if p)
+        if len(talles) > 1 and talle is None:
+            por_talle = _stock_por_talle(variantes)
+            if args.cantidad is None:
+                listado = ", ".join(f"{t}: {n}" for t, n in por_talle.items())
+                return CLIENT_MARK + f"Stock de {detalle} por talle: {listado}. ¿Cuántas unidades y de qué talle necesitás?"
+            alcanzan = {t: n for t, n in por_talle.items() if n >= args.cantidad}
+            if alcanzan:
+                listado = ", ".join(f"{t} ({n})" for t, n in alcanzan.items())
+                return CLIENT_MARK + f"Talles de {detalle} con stock para {args.cantidad} unidades o más: {listado}."
+            listado = ", ".join(f"{t}: {n}" for t, n in por_talle.items())
+            return CLIENT_MARK + f"Ningún talle de {detalle} llega a {args.cantidad} unidades. Stock por talle: {listado}."
+
         if args.cantidad is None:
-            faltan.append("cantidad")
-        if faltan:
-            return CLIENT_MARK + f"Para chequear el stock de {modelo} necesito que me digas: {'; '.join(faltan)}. ¿Me los pasás?"
+            unidades = sum(v.unidades for v in variantes)
+            return CLIENT_MARK + f"Hay {unidades} unidades de {detalle}. ¿Cuántas necesitás?"
 
         total = sum(v.unidades for v in variantes)
-        detalle = " ".join(p for p in (modelo, args.color or "", args.talle or "") if p)
         if total >= args.cantidad:
             return CLIENT_MARK + f"Sí, hay stock para {args.cantidad} unidades de {detalle}."
         return CLIENT_MARK + f"No, no hay stock para {args.cantidad} unidades de {detalle}."

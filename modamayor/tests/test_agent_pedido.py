@@ -118,3 +118,30 @@ def test_fuente_caida_no_crea_borrador(orders):
 def test_la_tool_no_recibe_telefono():
     schema = build_armar_borrador(catalogo(), None, WA).spec()
     assert "wa_id" not in str(schema) and "telefono" not in str(schema)
+
+
+def test_color_y_talle_opcionales_se_completan_con_unica_opcion(orders):
+    out = client_text(tool(orders).run({"items": [{"modelo": "Buzo canguro", "cantidad": 4}]}))
+    assert "Armé tu pedido" in out
+    assert orders.borrador_abierto(WA).items[0].color == "gris"
+
+
+def test_sin_talle_ofrece_talles_con_stock(orders):
+    out = client_text(tool(orders).run({"items": [{"modelo": "Remera basica", "color": "negro", "cantidad": 10}]}))
+    assert "Falta el talle" in out and "M (14)" in out and "L (3)" not in out
+    assert orders.borrador_abierto(WA) is None
+
+
+def test_tela_en_color_se_ignora(orders):
+    out = client_text(tool(orders).run({"items": [{"modelo": "Buzo canguro", "color": "canguro", "cantidad": 2}]}))
+    assert "Armé tu pedido" in out
+
+
+def test_sin_color_con_varios_colores_los_lista(orders):
+    out = client_text(tool(orders).run({"items": [{"modelo": "Remera basica", "talle": "M", "cantidad": 2}]}))
+    assert "Falta el color" in out and "blanco" in out and "negro" in out
+
+
+def test_stock_insuficiente_informa_cuanto_hay(orders):
+    out = client_text(tool(orders).run({"items": [item(talle="L", cantidad=9)]}))
+    assert "hay 3" in out
