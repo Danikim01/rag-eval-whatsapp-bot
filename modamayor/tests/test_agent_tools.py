@@ -1,58 +1,12 @@
 import pytest
 
 from modamayor.agent.tools_catalog import (
-    CotizarArgs,
     build_buscar_info,
-    build_cotizar,
     build_derivar_a_humano,
     HANDOFF_SIGNAL,
     HANDOFF_COOLDOWN_SECONDS,
 )
-from modamayor.curation import format_quote, quote
 from modamayor.loader import Chunk
-
-TODAY = "2026-11-18"
-
-FACTS = {
-    "articles": [
-        {
-            "id": "buzo_frisa_canguro",
-            "name": "Buzo de friza canguro",
-            "aliases": ["BUZO FRISA CANG"],
-            "price": 17800,
-            "min_units": 6,
-            "details": "Talles S al XXL.",
-            "valid_from": "2026-10-14",
-            "source": "lista.txt",
-        },
-        {
-            "id": "remera_lisa",
-            "name": "Remera lisa",
-            "aliases": ["REM LISA ALG"],
-            "price": 4800,
-            "min_units": 12,
-            "details": "Curva de 12.",
-            "valid_from": "2026-10-14",
-            "source": "lista.txt",
-        },
-        {
-            "id": "campera_futura",
-            "name": "Campera futura",
-            "aliases": [],
-            "price": 30000,
-            "min_units": 1,
-            "details": "",
-            "valid_from": "2027-01-01",
-            "source": "lista.txt",
-        },
-    ],
-    "rules": {
-        "min_purchase": [{"value": 200000, "from": "2026-06-01", "source": "c.md"}],
-        "transfer_discount_pct": [{"value": 10, "from": "2026-06-01", "source": "c.md"}],
-        "free_shipping_from": [{"value": 400000, "from": "2026-06-01", "source": "c.md"}],
-    },
-}
-
 
 class FakeRetriever:
     def __init__(self, chunks):
@@ -88,86 +42,6 @@ def test_buscar_info_rejects_empty_query():
     out = tool.run({"consulta": ""})
     assert out.startswith("Error en los argumentos de buscar_info")
 
-
-def test_cotizar_total_comes_from_quote():
-    tool = build_cotizar(FACTS, TODAY)
-    out = tool.run(
-        {"items": [{"article_id": "buzo_frisa_canguro", "cantidad": 12}],
-         "payment": "transferencia", "zone": "caba"}
-    )
-    expected = format_quote(quote(FACTS, [("buzo_frisa_canguro", 12)], "transferencia", "caba", TODAY))
-    assert out == expected
-    assert "192.240" in out or "192240" in out
-
-
-def test_cotizar_resolves_name_and_alias():
-    tool = build_cotizar(FACTS, TODAY)
-    by_id = tool.run({"items": [{"article_id": "remera_lisa", "cantidad": 24}]})
-    by_alias = tool.run({"items": [{"article_id": "rem lisa alg", "cantidad": 24}]})
-    by_name = tool.run({"items": [{"article_id": "Remera lisa", "cantidad": 24}]})
-    assert by_id == by_alias == by_name
-
-
-def test_cotizar_rejects_more_than_30_items():
-    tool = build_cotizar(FACTS, TODAY)
-    items = [{"article_id": "remera_lisa", "cantidad": 12}] * 31
-    out = tool.run({"items": items})
-    assert out.startswith("Error en los argumentos de cotizar")
-
-
-def test_cotizar_accepts_exactly_30_items():
-    tool = build_cotizar(FACTS, TODAY)
-    items = [{"article_id": "remera_lisa", "cantidad": 12}] * 30
-    out = tool.run({"items": items})
-    assert not out.startswith("Error")
-
-
-def test_cotizar_rejects_501_units_accepts_500():
-    tool = build_cotizar(FACTS, TODAY)
-    bad = tool.run({"items": [{"article_id": "remera_lisa", "cantidad": 501}]})
-    ok = tool.run({"items": [{"article_id": "remera_lisa", "cantidad": 500}]})
-    assert bad.startswith("Error en los argumentos de cotizar")
-    assert not ok.startswith("Error")
-
-
-@pytest.mark.parametrize("cantidad", [0, -3])
-def test_cotizar_rejects_non_positive_units(cantidad):
-    tool = build_cotizar(FACTS, TODAY)
-    out = tool.run({"items": [{"article_id": "remera_lisa", "cantidad": cantidad}]})
-    assert out.startswith("Error en los argumentos de cotizar")
-
-
-def test_cotizar_rejects_empty_items():
-    tool = build_cotizar(FACTS, TODAY)
-    out = tool.run({"items": []})
-    assert out.startswith("Error en los argumentos de cotizar")
-
-
-def test_cotizar_unknown_article_returns_error_not_exception():
-    tool = build_cotizar(FACTS, TODAY)
-    out = tool.run({"items": [{"article_id": "inexistente", "cantidad": 6}]})
-    assert "inexistente" in out
-    assert out.startswith("Error")
-
-
-def test_cotizar_article_not_yet_valid_is_unknown():
-    tool = build_cotizar(FACTS, TODAY)
-    out = tool.run({"items": [{"article_id": "campera_futura", "cantidad": 1}]})
-    assert out.startswith("Error")
-
-
-def test_cotizar_rejects_invalid_payment_and_zone():
-    tool = build_cotizar(FACTS, TODAY)
-    bad_payment = tool.run({"items": [{"article_id": "remera_lisa", "cantidad": 12}], "payment": "bitcoin"})
-    bad_zone = tool.run({"items": [{"article_id": "remera_lisa", "cantidad": 12}], "zone": "marte"})
-    assert bad_payment.startswith("Error en los argumentos de cotizar")
-    assert bad_zone.startswith("Error en los argumentos de cotizar")
-
-
-def test_cotizar_spec_exposes_limits_in_schema():
-    schema = build_cotizar(FACTS, TODAY).spec()["parameters"]
-    assert schema["properties"]["items"]["maxItems"] == 30
-    assert CotizarArgs.model_fields["items"] is not None
 
 
 class FakeClock:

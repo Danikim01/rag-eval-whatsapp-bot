@@ -5,7 +5,7 @@ import pytest
 from modamayor.catalogo.fuente import FuenteNoDisponible, Variante
 from modamayor.catalogo.sheet import SheetCatalogo
 
-DEMO = Path(__file__).resolve().parents[1] / "catalogo" / "demo_catalogo.csv"
+DEMO = Path(__file__).resolve().parent / "fixtures" / "catalogo_fixture.csv"
 HEADER = "modelo,color,talle,unidades,precio,categoria,descripcion,foto_url\n"
 
 

@@ -58,18 +58,6 @@ from urllib.parse import quote
 from modamayor.agent.tools_catalog import HANDOFF_REPEAT_NOTICE
 from modamayor.scoring import HANDOFF_MARKER
 
-FACTS = {
-    "articles": [
-        {"id": "buzo", "name": "Buzo canguro", "aliases": [], "valid_from": "2020-01-01", "price": 10000, "min_units": 6}
-    ],
-    "rules": {
-        "min_purchase": [{"value": 50000, "from": "2020-01-01", "source": "c.md"}],
-        "transfer_discount_pct": [{"value": 10, "from": "2020-01-01", "source": "c.md"}],
-        "free_shipping_from": [{"value": 400000, "from": "2020-01-01", "source": "c.md"}],
-    },
-}
-
-
 class ScriptedProvider:
     def __init__(self, script):
         self.script = list(script)
@@ -135,40 +123,12 @@ def test_history_and_question_reach_provider():
     assert messages[-1]["content"] == "y el envio?"
 
 
-def test_cotizar_available_only_with_facts():
-    with_facts = ScriptedProvider([AssistantMessage(text="a")])
-    reply("hola", [], OWNER, FakeRetriever(), make_generate("answer"), facts=FACTS, today="2026-11-18",
-          provider=with_facts, conversation_id="c5", handoff_store={})
-    without = ScriptedProvider([AssistantMessage(text="a")])
-    reply("hola", [], OWNER, FakeRetriever(), make_generate("answer"),
-          provider=without, conversation_id="c6", handoff_store={})
-    assert "cotizar" in with_facts.calls[0][1]
-    assert "cotizar" not in without.calls[0][1]
-
-
-def test_order_flows_to_cotizar_with_system_total():
-    provider = ScriptedProvider([
-        call("cotizar", items=[{"article_id": "buzo", "cantidad": 12}]),
-        AssistantMessage(text="Te queda asi"),
-    ])
-    reply("quiero 12 buzos", [], OWNER, FakeRetriever(), make_generate("answer"), facts=FACTS, today="2026-11-18",
-          provider=provider, conversation_id="c7", handoff_store={})
-    tool_msgs = [m for m in provider.calls[1][0] if m["role"] == "tool"]
-    assert tool_msgs and "120" in tool_msgs[0]["content"]
-
-
 def test_system_prompt_forbids_confirming_orders():
     prompt = build_system_prompt("2026-11-18")
     assert "2026-11-18" in prompt
     assert HANDOFF_MARKER in prompt
     assert "confirm" in prompt.lower()
-    assert "derivar_a_humano" in prompt and "cotizar" in prompt
-
-
-def test_system_prompt_requires_direct_cotizar_call():
-    prompt = build_system_prompt(None)
-    assert "artículo y una cantidad" in prompt
-    assert "sin pedir confirmación" in prompt
+    assert "derivar_a_humano" in prompt
 
 
 def test_consultar_stock_available_only_with_catalogo():

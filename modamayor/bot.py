@@ -9,7 +9,6 @@ from modamayor.agent.tools import Tool
 from modamayor.agent.tools_catalog import (
     HANDOFF_SIGNAL,
     build_buscar_info,
-    build_cotizar,
     build_derivar_a_humano,
 )
 from modamayor.agent.tools_listado import LISTADO_DOWN_NOTICE, build_listar_catalogo
@@ -62,7 +61,6 @@ def _agent_reply(
     retriever: Retriever,
     provider: ToolProvider,
     today: str | None,
-    facts: dict | None,
     k: int,
     conversation_id: str,
     handoff_store: dict[str, float],
@@ -76,8 +74,6 @@ def _agent_reply(
         build_buscar_info(retriever, k),
         build_derivar_a_humano(conversation_id, store=handoff_store),
     ]
-    if facts is not None:
-        tools.append(build_cotizar(facts, today or ""))
     if catalogo is not None:
         tools.append(build_consultar_stock(catalogo, pregunta=question))
         tools.append(build_mostrar_producto(catalogo, collector, fotos, enviadas, conversation_id))
@@ -159,7 +155,6 @@ def reply(
     retriever: Retriever,
     generate: Callable[[str], str],
     today: str | None = None,
-    facts: dict | None = None,
     k: int = 4,
     provider: ToolProvider | None = None,
     conversation_id: str = "default",
@@ -183,8 +178,8 @@ def reply(
     if action == "handoff":
         return Respuesta(handoff_message(owner_number, question, HANDOFF_REASON))
     if provider is None:
-        return Respuesta(answer(question, retriever, k=k, today=today, generate=generate, facts=facts, history=history))
+        return Respuesta(answer(question, retriever, k=k, today=today, generate=generate, history=history))
     store = _DEFAULT_HANDOFF_STORE if handoff_store is None else handoff_store
     return _agent_reply(
-        question, history, owner_number, retriever, provider, today, facts, k, conversation_id, store, catalogo, fotos, enviadas, orders
+        question, history, owner_number, retriever, provider, today, k, conversation_id, store, catalogo, fotos, enviadas, orders
     )

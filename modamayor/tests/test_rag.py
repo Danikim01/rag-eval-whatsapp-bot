@@ -57,12 +57,6 @@ def test_prompt_contains_context_question_and_handoff_rule():
     assert "lista_oct.txt" in prompt
 
 
-def test_prompt_includes_verified_calculation_when_given():
-    prompt = build_prompt("q?", CHUNKS[:1], verified="Total a pagar: $655.040.")
-    assert "Total a pagar: $655.040." in prompt
-    assert "no lo recalcules" in prompt
-
-
 def test_prompt_without_verified_has_no_calculation_section():
     assert "Cálculo verificado" not in build_prompt("q?", CHUNKS[:1])
 
@@ -71,50 +65,7 @@ def test_prompt_tells_model_not_to_hand_off_when_answer_is_complete():
     assert "no derives" in build_prompt("q?", CHUNKS[:1])
 
 
-FACTS = {
-    "articles": [
-        {"id": "buzo_frisa_canguro", "name": "Buzo", "aliases": ["BUZO"], "price": 17800, "min_units": 6,
-         "details": "", "valid_from": "2026-10-14", "source": "l.txt"},
-    ],
-    "rules": {
-        "min_purchase": [{"value": 200000, "from": "2026-11-01", "source": "c.txt"}],
-        "transfer_discount_pct": [{"value": 8, "from": "2026-11-01", "source": "c.txt"}],
-        "free_shipping_from": [{"value": 400000, "from": "2026-06-01", "source": "c.md"}],
-    },
-}
-
-
-def test_answer_injects_computed_quote_into_prompt():
-    from modamayor.rag import answer
-
-    seen = []
-
-    def fake_generate(prompt):
-        seen.append(prompt)
-        if "article_id" in prompt and "JSON" in prompt:
-            return '{"lines": [{"article_id": "buzo_frisa_canguro", "quantity": 40}], "payment": "transferencia", "zone": "caba"}'
-        return "respuesta"
-
-    out = answer("40 buzos por transferencia en CABA?", make_retriever(), k=2, today="2026-11-09",
-                 generate=fake_generate, facts=FACTS)
-    assert out == "respuesta"
-    assert "$655.040" in seen[-1]
-
-
-def test_answer_without_parsable_order_skips_calculation():
-    from modamayor.rag import answer
-
-    seen = []
-
-    def fake_generate(prompt):
-        seen.append(prompt)
-        return "no es un pedido"
-
-    answer("a que hora abren?", make_retriever(), k=2, today="2026-11-09", generate=fake_generate, facts=FACTS)
-    assert "Cálculo verificado" not in seen[-1]
-
-
-def test_answer_without_facts_makes_single_generation_call():
+def test_answer_makes_single_generation_call():
     from modamayor.rag import answer
 
     calls = []
