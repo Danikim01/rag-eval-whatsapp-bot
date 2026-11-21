@@ -25,6 +25,8 @@ from wabot.orders import OrderStore
 HANDOFF_REASON = "consulta que el asistente no puede resolver"
 HISTORY_TURNS = 6
 PHOTOS_FALLBACK = "Acá tenés las fotos."
+FABRICATED_DRAFT_FALLBACK = "Para armar tu pedido necesito confirmar modelo, color, talle y cantidad. ¿Me los repetís así lo armo bien?"
+FABRICATED_DRAFT_PATTERN = re.compile(r"arm[eé] tu pedido|total:\s*\$", re.IGNORECASE)
 EMPTY_REPLY_FALLBACK = "Perdoná, no pude procesar tu consulta. ¿Me la repetís?"
 
 CLIENT_TEXT_TOOLS = {"consultar_stock", "listar_catalogo", "armar_borrador_pedido"}
@@ -106,6 +108,8 @@ def _agent_reply(
         if collector.imagenes():
             return Respuesta(PHOTOS_FALLBACK, collector.imagenes())
         return Respuesta(EMPTY_REPLY_FALLBACK)
+    if orders is not None and FABRICATED_DRAFT_PATTERN.search(result.text):
+        return Respuesta(FABRICATED_DRAFT_FALLBACK, collector.imagenes())
     return Respuesta(result.text, collector.imagenes())
 
 

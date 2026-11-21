@@ -138,3 +138,15 @@ def test_compras_normales_no_redirigen(orders, texto):
     provider = ScriptedProvider([AssistantMessage(text="respuesta agente")])
     out = responder(texto, orders, provider=provider)
     assert out == "respuesta agente"
+
+
+@pytest.mark.parametrize("texto", [
+    "Armé tu pedido:\n- Pantalón chupin Marino T2: 7 x $96000\nTotal: $96000\n¿Lo confirmás?",
+    "Tu pedido: 7 unidades. Total: $96000",
+])
+def test_borrador_inventado_sin_tool_no_llega_al_cliente(orders, texto):
+    provider = ScriptedProvider([AssistantMessage(text=texto)])
+    out = responder("quiero 7 pantalones chupin marino T2", orders, provider=provider)
+    assert "$96000" not in out
+    assert "Armé tu pedido" not in out
+    assert orders.borrador_abierto(WA) is None
