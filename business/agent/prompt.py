@@ -22,7 +22,7 @@ def build_system_prompt(today: str | None, with_stock: bool = False, with_pedido
             "Si la tool pide datos, preguntale al cliente solo lo que falta, con las opciones que devuelva. "
             "Si el cliente no dijo el talle, la tool devuelve el stock por talle: pasale esa información tal cual, sin pedirle que adivine. "
             "En consultar_stock, modelo lleva solo el nombre del modelo tal como lo escribió el cliente (por ejemplo 'remera' si dijo 'remera'; no lo completes ni adivines), sin color ni talle: esos van en sus propios campos y no los omitas si el cliente los dijo. "
-            "Si el cliente pregunta por stock, respondé con consultar_stock. "
+            "Si el cliente pregunta por stock, respondé con consultar_stock. Si dijo un número de unidades, pasalo siempre en cantidad y nunca se lo vuelvas a preguntar. "
             "Si consultar_stock no encuentra el modelo, reintentá una vez solo con el nombre del modelo; si sigue sin aparecer, decile al cliente que ese modelo no lo tenemos y ofrecele ver el catálogo, sin derivar. "
             "Cuando la tool dé el veredicto, respondé con lo que devolvió, incluyendo los talles y unidades que informe. "
             "Si hay stock, no ofrezcas derivar ni pasar con una persona: solo decí que hay. "
@@ -43,6 +43,7 @@ def build_system_prompt(today: str | None, with_stock: bool = False, with_pedido
         ]
         lines.append(
             "Si el cliente quiere comprar, llamá armar_borrador_pedido apenas diga modelo y cantidad, aunque falten color o talle: la tool los completa si hay una sola opción y si no te devuelve las opciones con stock para que se las preguntes. "
+            "Frases como 'quiero', 'necesito', 'dame', 'llevo' o 'me llevo' con una cantidad son una compra: usá armar_borrador_pedido y no consultar_stock. "
             "Usá el modelo que el cliente ya nombró antes en la conversación, no se lo vuelvas a pedir. El color nunca es la tela (bengalina, engomado, pasacinto): eso es parte del modelo. "
             "Si no alcanza el stock en un talle, ofrecele los talles que sí alcanzan. Llamá la tool una sola vez con todas las prendas. "
             "El talle puede venir como '1', 't1' o 'talle 1': pasalo en el campo talle tal como lo dijo el cliente, sin pedirle otro formato. "

@@ -97,6 +97,10 @@ def clave_talle(talle: str) -> str:
     return f"t{m.group(1)}" if m else texto
 
 
+def etiqueta_talle(talle: str) -> str:
+    return talle if re.search(r"\btalle\b", normalizar(talle)) else f"talle {talle}"
+
+
 def _clave(campo: str, valor: str) -> str:
     return clave_talle(valor) if campo == "talle" else normalizar(valor)
 
@@ -135,7 +139,7 @@ def buscar_modelo(fuente: FuenteCatalogo, texto: str) -> tuple[list[Variante], l
 
 def build_consultar_stock(fuente: FuenteCatalogo, pregunta: str = "") -> Tool:
     def consultar_stock(args: ConsultarStockArgs) -> str:
-        """Informa el stock de un modelo. Sin talle devuelve el stock de cada talle (con la cantidad, solo los talles que alcanzan). Con talle y cantidad dice si alcanza. Si falta el color y hay varios lo pide. El color es solo un color (negro, marino, beige), nunca la tela (bengalina, engomado). Args: modelo (solo el nombre, sin color ni talle), color (opcional), talle (opcional), cantidad (opcional, solo si el cliente la dijo)."""
+        """Informa el stock de un modelo. Sin talle devuelve el stock de cada talle (con la cantidad, solo los talles que alcanzan). Con talle y cantidad dice si alcanza. Si falta el color y hay varios lo pide. El color es solo un color (negro, marino, beige), nunca la tela (bengalina, engomado). Args: modelo (solo el nombre, sin color ni talle), color (opcional), talle (opcional), cantidad (siempre que el cliente haya dicho un numero de unidades). No la uses para comprar: si el cliente quiere llevar prendas, usa armar_borrador_pedido."""
         try:
             variantes, _, _ = buscar_modelo(fuente, args.modelo)
         except Exception:
@@ -172,7 +176,8 @@ def build_consultar_stock(fuente: FuenteCatalogo, pregunta: str = "") -> Tool:
         if len(colores) > 1 and color is None:
             return CLIENT_MARK + f"Para chequear el stock de {modelo} necesito que me digas el color (opciones: {', '.join(colores)}). ¿Cuál querés?"
 
-        detalle = " ".join(p for p in (modelo, color or "", talle or "") if p)
+        talle_real = variantes[0].talle if talle is not None else None
+        detalle = " ".join(p for p in (modelo, color or "", etiqueta_talle(talle_real) if talle_real else "") if p)
         if len(talles) > 1 and talle is None:
             por_talle = _stock_por_talle(variantes)
             if args.cantidad is None:

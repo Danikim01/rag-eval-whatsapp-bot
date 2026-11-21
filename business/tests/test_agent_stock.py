@@ -252,3 +252,8 @@ def test_modelo_inexistente_no_empuja_a_derivar():
     out = tool([variante("Remera basica", "negro", "M", 14)]).run({"modelo": "pantalon recto"})
     assert "derivar" not in out.lower()
     assert "no lo tenemos" in out.lower()
+
+
+def test_talle_en_la_respuesta_lleva_prefijo_talle():
+    out = multi().run({"modelo": "Remera basica", "color": "azul", "talle": "M"})
+    assert "Remera basica azul talle M" in out
