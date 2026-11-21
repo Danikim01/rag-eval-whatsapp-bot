@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field
 
 from business.agent.tools import Tool
 from business.agent.tools_catalog import MAX_UNITS
-from business.agent.tools_stock import CLIENT_MARK, _filtrar, _mencionada, _opciones, _palabras, _stock_por_talle, sin_tela
+from business.agent.tools_stock import CLIENT_MARK, _filtrar, buscar_modelo, clave_talle, _mencionada, _opciones, _palabras, _stock_por_talle, sin_tela
 from business.catalogo.fuente import FuenteCatalogo, Variante
 from business.catalogo.sheet import normalizar
 from wabot.orders import OrderStore, PedidoItem
@@ -35,7 +35,7 @@ def _modelo(variantes: list[Variante], pregunta: str) -> tuple[list[Variante], l
 
 def build_armar_borrador(fuente: FuenteCatalogo, orders: OrderStore, conversacion: str, pregunta: str = "") -> Tool:
     def resolver(item: ItemPedido) -> tuple[PedidoItem | None, str | None]:
-        variantes = fuente.buscar_variantes(item.modelo)
+        variantes, sobrantes, talle_dicho = buscar_modelo(fuente, item.modelo)
         if not variantes:
             return None, f"No tenemos '{item.modelo}'."
         variantes, modelos = _modelo(variantes, pregunta)
@@ -43,7 +43,10 @@ def build_armar_borrador(fuente: FuenteCatalogo, orders: OrderStore, conversacio
             return None, f"'{item.modelo}' puede ser: {', '.join(modelos)}. ¿Cuál querés?"
         modelo = modelos[0]
         colores = _opciones([v.color for v in variantes])
-        color = sin_tela(item.color, variantes, "color")
+        color_dicho = item.color
+        if color_dicho is None and sobrantes:
+            color_dicho = next((c for c in colores if normalizar(c) in set(sobrantes)), None)
+        color = sin_tela(color_dicho, variantes, "color")
         if color is not None:
             variantes = _filtrar(variantes, "color", color)
             if not variantes:
@@ -51,10 +54,11 @@ def build_armar_borrador(fuente: FuenteCatalogo, orders: OrderStore, conversacio
         elif len(colores) > 1:
             return None, f"Falta el color de {modelo}. Colores: {', '.join(colores)}."
         talles = _opciones([v.talle for v in variantes])
-        if item.talle is not None:
-            variantes = _filtrar(variantes, "talle", item.talle)
+        talle_pedido = item.talle if item.talle is not None else talle_dicho
+        if talle_pedido is not None:
+            variantes = _filtrar(variantes, "talle", talle_pedido)
             if not variantes:
-                return None, f"{modelo} no viene en talle {item.talle}. Talles: {', '.join(talles)}."
+                return None, f"{modelo} no viene en talle {talle_pedido}. Talles: {', '.join(talles)}."
         elif len(talles) > 1:
             por_talle = _stock_por_talle(variantes)
             alcanzan = ", ".join(f"{t} ({n})" for t, n in por_talle.items() if n >= item.cantidad)
@@ -80,7 +84,7 @@ def build_armar_borrador(fuente: FuenteCatalogo, orders: OrderStore, conversacio
             for v in variantes
             if normalizar(v.modelo) == normalizar(item.modelo)
             and normalizar(v.color) == normalizar(item.color)
-            and normalizar(v.talle) == normalizar(item.talle)
+            and clave_talle(v.talle) == clave_talle(item.talle)
         ]
         return sum(v.unidades for v in variantes)
 

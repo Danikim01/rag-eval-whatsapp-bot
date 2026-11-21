@@ -153,3 +153,32 @@ def test_linea_muestra_precio_unitario_y_subtotal(orders):
     unit = pedido.items[0].precio
     assert f"4 x ${unit} = ${4 * unit}" in out
     assert f"Total: ${4 * unit}" in out
+
+
+def catalogo_sistar():
+    return FakeFuente(
+        [
+            variante("Pantalon chupin bengalina", "marino", "T1", 10),
+            variante("Pantalon chupin bengalina", "marino", "T2", 10),
+            variante("Pantalon chupin bengalina", "negro", "T2", 10),
+            variante("Blazer clasico sastrero", "negro", "T1", 10),
+            variante("Blazer clasico sastrero", "negro", "T2", 10),
+        ]
+    )
+
+
+def tool_sistar(orders, pregunta=""):
+    return build_armar_borrador(catalogo_sistar(), orders, WA, pregunta)
+
+
+def test_modelo_con_color_talle_y_plural_dentro_del_nombre(orders):
+    out = client_text(tool_sistar(orders).run({"items": [{"modelo": "pantalones chupin bengalina marino T2", "cantidad": 5}]}))
+    assert "Armé tu pedido" in out
+    assert "Pantalon chupin bengalina marino T2: 5 x $1000" in out
+
+
+@pytest.mark.parametrize("talle", ["1", "t1", "T1", "talle 1", "Talle T1"])
+def test_talle_sin_prefijo_equivale_a_t_numero(orders, talle):
+    out = client_text(tool_sistar(orders).run({"items": [{"modelo": "Blazer clasico sastrero", "color": "negro", "talle": talle, "cantidad": 3}]}))
+    assert "Armé tu pedido" in out
+    assert "negro T1: 3 x" in out

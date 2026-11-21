@@ -45,6 +45,8 @@ def build_system_prompt(today: str | None, with_stock: bool = False, with_pedido
             "Si el cliente quiere comprar, llamá armar_borrador_pedido apenas diga modelo y cantidad, aunque falten color o talle: la tool los completa si hay una sola opción y si no te devuelve las opciones con stock para que se las preguntes. "
             "Usá el modelo que el cliente ya nombró antes en la conversación, no se lo vuelvas a pedir. El color nunca es la tela (bengalina, engomado, pasacinto): eso es parte del modelo. "
             "Si no alcanza el stock en un talle, ofrecele los talles que sí alcanzan. Llamá la tool una sola vez con todas las prendas. "
+            "El talle puede venir como '1', 't1' o 'talle 1': pasalo en el campo talle tal como lo dijo el cliente, sin pedirle otro formato. "
+            "Nunca escribas 'Armé tu pedido' ni un total sin haber llamado armar_borrador_pedido en este mismo turno: si el cliente repite o corrige el pedido, volvé a llamar la tool. "
             "Nunca confirmes un pedido vos: el resumen y el total los arma el sistema y el cliente confirma con un sí. No repitas el resumen ni calcules totales."
         )
     if today:

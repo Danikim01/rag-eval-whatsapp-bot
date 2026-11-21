@@ -91,15 +91,53 @@ def _clave_talle(talle: str) -> tuple[int, str]:
     return (int(m.group()) if m else 0, talle)
 
 
+def clave_talle(talle: str) -> str:
+    texto = re.sub(r"\btalles?\b", " ", normalizar(talle)).strip()
+    m = re.fullmatch(r"t?\s*(\d+)", texto)
+    return f"t{m.group(1)}" if m else texto
+
+
+def _clave(campo: str, valor: str) -> str:
+    return clave_talle(valor) if campo == "talle" else normalizar(valor)
+
+
 def _filtrar(variantes: list[Variante], campo: str, pedido: str) -> list[Variante]:
-    return [v for v in variantes if normalizar(getattr(v, campo)) == normalizar(pedido)]
+    return [v for v in variantes if _clave(campo, getattr(v, campo)) == _clave(campo, pedido)]
+
+
+_TALLE_EN_TEXTO = re.compile(r"\b(?:t|talle\s*)(\d+)\b")
+
+
+def _singular(palabra: str) -> str:
+    if len(palabra) > 4 and palabra.endswith("es"):
+        return palabra[:-2]
+    if len(palabra) > 3 and palabra.endswith("s"):
+        return palabra[:-1]
+    return palabra
+
+
+def buscar_modelo(fuente: FuenteCatalogo, texto: str) -> tuple[list[Variante], list[str], str | None]:
+    variantes = fuente.buscar_variantes(texto)
+    if variantes:
+        return variantes, [], None
+    normal = normalizar(texto)
+    m = _TALLE_EN_TEXTO.search(normal)
+    talle = f"T{m.group(1)}" if m else None
+    tokens = [t for t in _palabras(normal) if t not in {"talle", "talles"} and not re.fullmatch(r"t?\d+", t)]
+    singulares = [_singular(t) for t in tokens]
+    for n in range(len(tokens), 0, -1):
+        for base in (tokens, singulares):
+            variantes = fuente.buscar_variantes(" ".join(base[:n]))
+            if variantes:
+                return variantes, tokens[n:], talle
+    return [], [], talle
 
 
 def build_consultar_stock(fuente: FuenteCatalogo, pregunta: str = "") -> Tool:
     def consultar_stock(args: ConsultarStockArgs) -> str:
         """Informa el stock de un modelo. Sin talle devuelve el stock de cada talle (con la cantidad, solo los talles que alcanzan). Con talle y cantidad dice si alcanza. Si falta el color y hay varios lo pide. El color es solo un color (negro, marino, beige), nunca la tela (bengalina, engomado). Args: modelo (solo el nombre, sin color ni talle), color (opcional), talle (opcional), cantidad (opcional, solo si el cliente la dijo)."""
         try:
-            variantes = fuente.buscar_variantes(args.modelo)
+            variantes, _, _ = buscar_modelo(fuente, args.modelo)
         except Exception:
             return STOCK_DOWN_NOTICE
         if not variantes:
