@@ -38,7 +38,7 @@ def test_arma_borrador_con_total_calculado_en_codigo(orders):
     assert pedido.total == 10000
     assert len(pedido.items) == 2
     assert "$10000" in out
-    assert "6 x Remera basica negro M" in out
+    assert "Remera basica negro M: 6 x $1000 = $6000" in out
     assert "sí" in out.lower()
 
 
@@ -145,3 +145,11 @@ def test_sin_color_con_varios_colores_los_lista(orders):
 def test_stock_insuficiente_informa_cuanto_hay(orders):
     out = client_text(tool(orders).run({"items": [item(talle="L", cantidad=9)]}))
     assert "hay 3" in out
+
+
+def test_linea_muestra_precio_unitario_y_subtotal(orders):
+    out = client_text(tool(orders).run({"items": [{"modelo": "Buzo canguro", "cantidad": 4}]}))
+    pedido = orders.borrador_abierto(WA)
+    unit = pedido.items[0].precio
+    assert f"4 x ${unit} = ${4 * unit}" in out
+    assert f"Total: ${4 * unit}" in out

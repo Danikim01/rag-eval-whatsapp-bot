@@ -110,7 +110,7 @@ def build_armar_borrador(fuente: FuenteCatalogo, orders: OrderStore, conversacio
         items = list(agrupados.values())
         total = sum(i.cantidad * i.precio for i in items)
         orders.crear_borrador(conversacion, items, total)
-        lineas = "\n".join(f"- {i.cantidad} x {i.modelo} {i.color} {i.talle}: ${i.cantidad * i.precio}" for i in items)
+        lineas = "\n".join(f"- {i.modelo} {i.color} {i.talle}: {i.cantidad} x ${i.precio} = ${i.cantidad * i.precio}" for i in items)
         return CLIENT_MARK + f"Armé tu pedido:\n{lineas}\nTotal: ${total}\n¿Lo confirmás? Respondé sí para enviarlo a aprobación o no para cancelarlo."
 
     return Tool("armar_borrador_pedido", armar_borrador_pedido.__doc__ or "", ArmarBorradorArgs, armar_borrador_pedido)
