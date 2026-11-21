@@ -145,8 +145,25 @@ def test_compras_normales_no_redirigen(orders, texto):
     "Tu pedido: 7 unidades. Total: $96000",
 ])
 def test_borrador_inventado_sin_tool_no_llega_al_cliente(orders, texto):
-    provider = ScriptedProvider([AssistantMessage(text=texto)])
+    provider = ScriptedProvider([AssistantMessage(text=texto), AssistantMessage(text=texto)])
     out = responder("quiero 7 pantalones chupin marino T2", orders, provider=provider)
     assert "$96000" not in out
     assert "Armé tu pedido" not in out
     assert orders.borrador_abierto(WA) is None
+
+
+def test_borrador_inventado_reintenta_y_arma_el_borrador_real(orders):
+    catalogo = FakeFuente([variante("Remera", "Negro", "M", 10)])
+    provider = ScriptedProvider([
+        AssistantMessage(text="Armé tu pedido:\nTotal: $6000"),
+        AssistantMessage(text="", tool_calls=[ToolCall(
+            id="1", name="armar_borrador_pedido",
+            arguments={"items": [{"modelo": "Remera", "color": "Negro", "talle": "M", "cantidad": 6}]},
+        )]),
+        AssistantMessage(text="listo"),
+    ])
+    out = responder("quiero 6 remeras negro M", orders, provider=provider, catalogo=catalogo)
+    assert "Remera" in out
+    assert orders.borrador_abierto(WA) is not None
+    assert len(provider.calls) == 3
+    assert "inventado" in provider.calls[1][0][-1]["content"]

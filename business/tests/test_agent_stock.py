@@ -1,3 +1,4 @@
+import pytest
 import re
 
 from business.agent.tools_stock import ConsultarStockArgs, build_consultar_stock, client_text
@@ -257,3 +258,10 @@ def test_modelo_inexistente_no_empuja_a_derivar():
 def test_talle_en_la_respuesta_lleva_prefijo_talle():
     out = multi().run({"modelo": "Remera basica", "color": "azul", "talle": "M"})
     assert "Remera basica azul talle M" in out
+
+
+@pytest.mark.parametrize("pedido", ["1", "t1", "T1", "talle 1"])
+def test_talle_numerico_se_resuelve_en_cualquier_formato(pedido):
+    t = tool([variante("Blazer clasico", "beige", "T1", 5), variante("Blazer clasico", "beige", "T2", 5)])
+    out = t.run({"modelo": "Blazer clasico", "color": "beige", "talle": pedido, "cantidad": 3})
+    assert "Sí, hay stock para 3 unidades de Blazer clasico beige talle 1." in out

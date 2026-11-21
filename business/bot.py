@@ -27,6 +27,10 @@ HISTORY_TURNS = 6
 PHOTOS_FALLBACK = "Acá tenés las fotos."
 FABRICATED_DRAFT_FALLBACK = "Para armar tu pedido necesito confirmar modelo, color, talle y cantidad. ¿Me los repetís así lo armo bien?"
 FABRICATED_DRAFT_PATTERN = re.compile(r"arm[eé] tu pedido|total:\s*\$", re.IGNORECASE)
+FABRICATED_DRAFT_RETRY = (
+    "No llamaste armar_borrador_pedido, así que ese resumen es inventado y no existe ningún pedido. "
+    "Llamá armar_borrador_pedido ahora con las prendas que el cliente pidió en la conversación y respondé solo con lo que devuelva."
+)
 EMPTY_REPLY_FALLBACK = "Perdoná, no pude procesar tu consulta. ¿Me la repetís?"
 
 CLIENT_TEXT_TOOLS = {"consultar_stock", "listar_catalogo", "armar_borrador_pedido"}
@@ -59,6 +63,12 @@ def _last_client_text(messages: list[dict]) -> str | None:
         if m.get("role") == "tool" and m.get("name") in CLIENT_TEXT_TOOLS:
             return client_text(m.get("content", ""))
     return None
+
+
+def _fabricated_draft(result) -> bool:
+    if not FABRICATED_DRAFT_PATTERN.search(result.text):
+        return False
+    return not any(m.get("role") == "tool" and m.get("name") == "armar_borrador_pedido" for m in result.messages)
 
 
 def _agent_reply(
@@ -94,6 +104,13 @@ def _agent_reply(
         {"role": "user", "content": question},
     ]
     result = run_turn(messages, tools, provider)
+    if orders is not None and _fabricated_draft(result):
+        retry = [
+            *result.messages,
+            {"role": "assistant", "content": result.text},
+            {"role": "user", "content": FABRICATED_DRAFT_RETRY},
+        ]
+        result = run_turn(retry, tools, provider)
     stock_text = _last_client_text(result.messages)
     if stock_text in (client_text(STOCK_DOWN_NOTICE), client_text(LISTADO_DOWN_NOTICE)):
         return Respuesta(stock_text)
