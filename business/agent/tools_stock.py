@@ -98,7 +98,10 @@ def clave_talle(talle: str) -> str:
 
 
 def etiqueta_talle(talle: str) -> str:
-    return talle if re.search(r"\btalle\b", normalizar(talle)) else f"talle {talle}"
+    if re.search(r"\btalle\b", normalizar(talle)):
+        return talle
+    m = re.fullmatch(r"\s*t\s*(\d+)\s*", talle, re.IGNORECASE)
+    return f"talle {m.group(1)}" if m else f"talle {talle}"
 
 
 def _clave(campo: str, valor: str) -> str:
