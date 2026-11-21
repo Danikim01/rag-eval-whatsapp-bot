@@ -75,12 +75,70 @@ def test_admin_text_command_approves_and_notifies_client(tmp_path):
     assert any(c[0] in ("text", "template") and c[1] == CLIENT for c in owner_sender.calls)
 
 
-def test_admin_button_reply_rejects(tmp_path):
+def test_reject_tap_asks_for_a_reason_without_rejecting(tmp_path):
     client, orders, sent, _, owner_sender = build(tmp_path)
     p = pendiente(orders)
     post(client, payload(button("b1", OWNER, f"rechazar:{p.id}", NOW)))
+    assert orders.get(p.id).estado == "pendiente"
+    asked = [c for c in owner_sender.calls if c[0] == "buttons" and c[1] == OWNER]
+    assert asked and "motivo" in asked[-1][2].lower()
+    assert not any(c[1] == CLIENT for c in owner_sender.calls)
+
+
+def test_next_text_after_reject_tap_is_the_reason(tmp_path):
+    client, orders, sent, _, owner_sender = build(tmp_path)
+    p = pendiente(orders)
+    post(client, payload(button("b1", OWNER, f"rechazar:{p.id}", NOW)))
+    post(client, payload(text("t1", sender=OWNER, timestamp=NOW, body="Se agotó el negro")))
     assert orders.get(p.id).estado == "rechazado"
-    assert any(c[1] == CLIENT for c in owner_sender.calls)
+    assert any("Se agotó el negro" in str(c) for c in owner_sender.calls if c[1] == CLIENT)
+
+
+def test_sin_motivo_tap_rejects_with_default_reason(tmp_path):
+    client, orders, sent, _, owner_sender = build(tmp_path)
+    p = pendiente(orders)
+    post(client, payload(button("b1", OWNER, f"rechazar:{p.id}", NOW)))
+    post(client, payload(button("b2", OWNER, f"sinmotivo:{p.id}", NOW)))
+    assert orders.get(p.id).estado == "rechazado"
+    assert any("stock disponible" in str(c) for c in owner_sender.calls if c[1] == CLIENT)
+
+
+def test_typed_reject_with_reason_still_rejects_immediately(tmp_path):
+    client, orders, sent, _, owner_sender = build(tmp_path)
+    p = pendiente(orders)
+    post(client, payload(text("t1", sender=OWNER, timestamp=NOW, body=f"rechazar {p.id} sin talle")))
+    assert orders.get(p.id).estado == "rechazado"
+    assert any("sin talle" in str(c) for c in owner_sender.calls if c[1] == CLIENT)
+
+
+def test_free_text_without_tap_asks_confirmation_for_single_pending(tmp_path):
+    client, orders, sent, _, owner_sender = build(tmp_path)
+    p = pendiente(orders)
+    post(client, payload(text("t1", sender=OWNER, timestamp=NOW, body="no hay stock")))
+    assert orders.get(p.id).estado == "pendiente"
+    asked = [c for c in owner_sender.calls if c[0] == "buttons" and c[1] == OWNER]
+    assert asked and f"rechazo_si:{p.id}" in str(asked[-1])
+    post(client, payload(button("b1", OWNER, f"rechazo_si:{p.id}", NOW)))
+    assert orders.get(p.id).estado == "rechazado"
+    assert any("no hay stock" in str(c) for c in owner_sender.calls if c[1] == CLIENT)
+
+
+def test_free_text_confirmation_declined_keeps_order_pending(tmp_path):
+    client, orders, sent, _, owner_sender = build(tmp_path)
+    p = pendiente(orders)
+    post(client, payload(text("t1", sender=OWNER, timestamp=NOW, body="no hay stock")))
+    post(client, payload(button("b1", OWNER, f"rechazo_no:{p.id}", NOW)))
+    assert orders.get(p.id).estado == "pendiente"
+    assert "no rechacé" in sent[-1][1]
+
+
+def test_free_text_with_several_pending_shows_help(tmp_path):
+    client, orders, sent, _, owner_sender = build(tmp_path)
+    a = pendiente(orders)
+    b = pendiente(orders, wa="5491122222222")
+    post(client, payload(text("t1", sender=OWNER, timestamp=NOW, body="no hay stock")))
+    assert orders.get(a.id).estado == "pendiente" and orders.get(b.id).estado == "pendiente"
+    assert "aprobar" in sent[-1][1]
 
 
 def test_second_tap_says_ya_resuelto_and_resends_nothing(tmp_path):

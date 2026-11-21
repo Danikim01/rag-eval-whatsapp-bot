@@ -11,6 +11,7 @@ from wabot.timing import env_seconds
 
 REMINDER_SECONDS = env_seconds("ORDER_REMINDER_SECONDS", 2 * 3600)
 EXPIRY_SECONDS = env_seconds("ORDER_EXPIRY_SECONDS", 24 * 3600)
+REASON_WAIT_SECONDS = env_seconds("ORDER_REASON_SECONDS", 300)
 
 
 class PedidoItem(BaseModel):
@@ -86,6 +87,10 @@ class OrderStore:
                 self._conn.execute("ALTER TABLE pedidos ADD COLUMN recordatorio_enviado_en REAL")
             if "stock_descontado_en" not in columns:
                 self._conn.execute("ALTER TABLE pedidos ADD COLUMN stock_descontado_en REAL")
+            if "motivo_pedido_en" not in columns:
+                self._conn.execute("ALTER TABLE pedidos ADD COLUMN motivo_pedido_en REAL")
+            if "motivo_propuesto" not in columns:
+                self._conn.execute("ALTER TABLE pedidos ADD COLUMN motivo_propuesto TEXT")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_pedidos_wa ON pedidos (wa_id, estado)")
             self._conn.commit()
 
@@ -218,4 +223,55 @@ class OrderStore:
     def liberar_descuento_stock(self, pedido_id: int) -> None:
         with self._lock:
             self._conn.execute("UPDATE pedidos SET stock_descontado_en = NULL WHERE id = ?", (pedido_id,))
+            self._conn.commit()
+
+    def pendientes(self) -> list[Pedido]:
+        with self._lock:
+            rows = self._conn.execute(f"SELECT {COLUMNS} FROM pedidos WHERE estado = 'pendiente' ORDER BY id").fetchall()
+        return [_pedido(row) for row in rows]
+
+    def esperar_motivo(self, pedido_id: int, ahora: float | None = None) -> bool:
+        ahora = time.time() if ahora is None else ahora
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE pedidos SET motivo_pedido_en = ? WHERE id = ? AND estado = 'pendiente'",
+                (ahora, pedido_id),
+            )
+            self._conn.commit()
+            return cursor.rowcount == 1
+
+    def esperando_motivo(self) -> list[Pedido]:
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT {COLUMNS} FROM pedidos WHERE estado = 'pendiente' AND motivo_pedido_en IS NOT NULL "
+                "ORDER BY motivo_pedido_en DESC, id DESC"
+            ).fetchall()
+        return [_pedido(row) for row in rows]
+
+    def motivos_vencidos(self, ahora: float, espera: float) -> list[Pedido]:
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT {COLUMNS} FROM pedidos WHERE estado = 'pendiente' AND motivo_pedido_en IS NOT NULL "
+                "AND motivo_pedido_en <= ? ORDER BY id",
+                (ahora - espera,),
+            ).fetchall()
+        return [_pedido(row) for row in rows]
+
+    def proponer_motivo(self, pedido_id: int, texto: str) -> bool:
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE pedidos SET motivo_propuesto = ? WHERE id = ? AND estado = 'pendiente'",
+                (texto, pedido_id),
+            )
+            self._conn.commit()
+            return cursor.rowcount == 1
+
+    def motivo_propuesto(self, pedido_id: int) -> str | None:
+        with self._lock:
+            row = self._conn.execute("SELECT motivo_propuesto FROM pedidos WHERE id = ?", (pedido_id,)).fetchone()
+        return row[0] if row else None
+
+    def descartar_motivo_propuesto(self, pedido_id: int) -> None:
+        with self._lock:
+            self._conn.execute("UPDATE pedidos SET motivo_propuesto = NULL WHERE id = ?", (pedido_id,))
             self._conn.commit()

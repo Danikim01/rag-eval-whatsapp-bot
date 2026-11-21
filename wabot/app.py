@@ -12,7 +12,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Res
 
 from business.respuesta import Imagen, Respuesta
 from wabot.stock import StockSync
-from wabot.admin import HELP_TEXT, handle_command, parse_command
+from wabot.admin import handle_input
 from wabot.config import Settings
 from wabot.limiter import SlidingWindowLimiter, Verdict
 from wabot.notifier import GraphOwnerSender, Notifier, OwnerSender
@@ -177,16 +177,17 @@ def create_app(
             log.exception("owner notice flush failed sender=%s", anon(wa_id))
 
     async def handle_admin(message_id: str, sender_id: str, body: str, from_button: bool) -> None:
-        command = parse_command(body)
-        if command is None and from_button:
-            log.info("ignored admin button message_id=%s", message_id)
-            return
         if not store.claim(message_id):
             log.info("duplicate message_id=%s", message_id)
             return
         try:
-            reply = HELP_TEXT if command is None else await handle_command(command, orders, notifier, stock)
-            await sender(sender_id, reply)
+            reply = await handle_input(body, from_button, orders, notifier, stock)
+            if reply is None:
+                log.info("ignored admin button message_id=%s", message_id)
+            elif reply.buttons:
+                await notifier.ask(sender_id, reply.text, list(reply.buttons))
+            else:
+                await sender(sender_id, reply.text)
         except Exception:
             store.release(message_id)
             log.exception("admin reply failed message_id=%s", message_id)

@@ -158,3 +158,14 @@ def test_run_sweeper_survives_errors_and_loops(tmp_path):
     run(go())
     assert ticks == [60.0, 60.0, 60.0]
     assert len(sender.calls) == 1
+
+
+def test_reason_wait_timeout_rejects_with_default_reason(tmp_path):
+    orders, sender, clock, notifier = setup(tmp_path)
+    p = orders.crear_borrador(CLIENT, [PedidoItem(modelo="Remera", color="Negro", talle="M", cantidad=6, precio=1000)], 6000)
+    orders.confirmar(p.id)
+    orders.esperar_motivo(p.id, T0)
+    clock.now = T0 + 10_000
+    asyncio.run(sweep(orders, notifier, clock))
+    assert orders.get(p.id).estado == "rechazado"
+    assert any("stock disponible" in str(c) for c in sender.calls if c[1] == CLIENT)
