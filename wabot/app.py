@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import os
 import logging
 import time
 from collections import defaultdict
@@ -20,10 +21,14 @@ from wabot.orders import OrderStore
 from wabot.store import MessageStore
 from wabot.sweeper import SWEEP_INTERVAL_SECONDS, run_sweeper
 from business.triage import text_only_message
+from wabot.audio_fetch import AudioFetcher, make_graph_audio_fetcher
+from wabot.transcriber import Transcriber, build_transcriber
 from wabot.whatsapp import (
+    InboundAudio,
     InboundText,
     InboundUnsupported,
     drop_foreign_phone_numbers,
+    extract_audio_messages,
     extract_button_replies,
     extract_text_messages,
     extract_unsupported_messages,
@@ -74,6 +79,8 @@ def create_app(
     orders: OrderStore | None = None,
     sweep_interval: float = SWEEP_INTERVAL_SECONDS,
     stock: StockSync | None = None,
+    transcriber: Transcriber | None = None,
+    audio_fetcher: AudioFetcher | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or MessageStore(settings.db_path)
@@ -89,6 +96,9 @@ def create_app(
     image_sender = image_sender or make_graph_image_sender(
         settings.access_token, settings.phone_number_id, settings.graph_api_version
     )
+    transcriber = transcriber or build_transcriber(os.environ)
+    if transcriber is not None:
+        audio_fetcher = audio_fetcher or make_graph_audio_fetcher(settings.access_token, settings.graph_api_version)
     orders = orders or OrderStore(settings.db_path)
     owner_sender = owner_sender or GraphOwnerSender(
         settings.access_token, settings.phone_number_id, settings.graph_api_version
@@ -233,6 +243,46 @@ def create_app(
             return
         log.info("replied unsupported message_id=%s kind=%s", message.message_id, message.kind)
 
+    audio_in_flight: set[str] = set()
+
+    async def transcribe(message: InboundAudio) -> str | None:
+        if transcriber is None or audio_fetcher is None:
+            return None
+        try:
+            media = await audio_fetcher(message.media_id)
+            if media is None:
+                return None
+            text = (await transcriber.transcribir(media.data, media.mime)).strip()
+        except Exception:
+            log.exception("audio transcription failed message_id=%s", message.message_id)
+            return None
+        return text or None
+
+    async def handle_audio(message: InboundAudio) -> None:
+        if message.message_id in audio_in_flight or store.is_done(message.message_id):
+            log.info("duplicate audio message_id=%s", message.message_id)
+            return
+        audio_in_flight.add(message.message_id)
+        try:
+            text = await transcribe(message)
+            if text is None:
+                await handle_unsupported(InboundUnsupported(message.message_id, message.sender, "audio"))
+                return
+            log.info("audio transcribed message_id=%s chars=%d", message.message_id, len(text))
+            if message.sender in settings.admin_phone_numbers:
+                await handle_admin(message.message_id, message.sender, text, False)
+                return
+            verdict = limiter.check(message.sender)
+            if verdict is Verdict.DROP:
+                return
+            if verdict is Verdict.NOTIFY:
+                await notify_rate_limit(message.sender)
+                return
+            store.enqueue(message.message_id, message.sender, text)
+            await handle(InboundText(message.message_id, message.sender, text, message.timestamp))
+        finally:
+            audio_in_flight.discard(message.message_id)
+
     async def notify_rate_limit(to: str) -> None:
         try:
             await sender(to, RATE_LIMIT_NOTICE)
@@ -302,6 +352,13 @@ def create_app(
                 log.warning("ignored non-admin button message_id=%s sender=%s", tap.message_id, anon(tap.sender))
                 continue
             background.add_task(handle_admin, tap.message_id, tap.sender, tap.button_id, True)
+        for audio in extract_audio_messages(payload):
+            log.info("inbound type=audio message_id=%s sender=%s", audio.message_id, anon(audio.sender))
+            if audio.timestamp is not None and clock() - audio.timestamp > STALE_ON_ARRIVAL_SECONDS:
+                log.warning("dropped stale message_id=%s", audio.message_id)
+                continue
+            store.touch_inbound(audio.sender, clock() if audio.timestamp is None else audio.timestamp)
+            background.add_task(handle_audio, audio)
         for unsupported in extract_unsupported_messages(payload):
             log.info("inbound type=%s message_id=%s sender=%s", unsupported.kind, unsupported.message_id, anon(unsupported.sender))
             background.add_task(handle_unsupported, unsupported)

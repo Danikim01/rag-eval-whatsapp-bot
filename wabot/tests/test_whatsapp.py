@@ -142,3 +142,40 @@ def test_typing_sender_never_raises():
         "tok", "123", "v21.0", transport=httpx.MockTransport(lambda r: httpx.Response(400, json={}))
     )
     asyncio.run(typing("wamid.X"))
+
+
+def _audio_payload(message_id="wamid.A", sender="5491100000000", media_id="MEDIA9", mime="audio/ogg; codecs=opus", kind="audio"):
+    return {
+        "entry": [
+            {
+                "changes": [
+                    {
+                        "value": {
+                            "messages": [
+                                {"from": sender, "id": message_id, "type": kind, kind: {"id": media_id, "mime_type": mime}}
+                            ]
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+
+
+def test_extract_audio_messages_parsea_audio():
+    from wabot.whatsapp import InboundAudio, extract_audio_messages
+
+    out = extract_audio_messages(_audio_payload())
+    assert out == [InboundAudio("wamid.A", "5491100000000", "MEDIA9", "audio/ogg; codecs=opus", None)]
+
+
+def test_extract_audio_messages_ignora_otros_tipos():
+    from wabot.whatsapp import extract_audio_messages
+
+    assert extract_audio_messages(_audio_payload(kind="image")) == []
+
+
+def test_audio_ya_no_es_unsupported():
+    from wabot.whatsapp import extract_unsupported_messages
+
+    assert extract_unsupported_messages(_audio_payload()) == []
