@@ -18,7 +18,8 @@ DB = RUN / "wabot.db"
 URL = "http://127.0.0.1:8765/webhook"
 SECRET = "secret-offline"
 SENDER = "5491155550001"
-OWNER = "5491100000000"
+OWNER = "5491125255035"
+BURST_SENDER = "5491155550002"
 
 SCENARIOS = [
     ("greeting", "Hola", lambda r: "precios" in r.lower()),
@@ -29,9 +30,9 @@ SCENARIOS = [
 ]
 
 
-def payload(message_id: str, text: str, kind: str = "text") -> bytes:
-    message = {"from": SENDER, "id": message_id, "type": kind}
-    message.update({"text": {"body": text}} if kind == "text" else {kind: {"id": "MEDIA1", "mime_type": "audio/ogg"}})
+def payload(message_id: str, text: str, kind: str = "text", sender: str = SENDER, media_id: str = "MEDIA1") -> bytes:
+    message = {"from": sender, "id": message_id, "type": kind}
+    message.update({"text": {"body": text}} if kind == "text" else {kind: {"id": media_id, "mime_type": "audio/ogg"}})
     return json.dumps(
         {
             "object": "whatsapp_business_account",
@@ -92,6 +93,7 @@ def main() -> int:
         transcript.append({"scenario": name, "ask": text, "reply": reply, "seconds": round(time.time() - started, 1), "ok": ok})
         print(f"{'PASS' if ok else 'FAIL'} {name} ({transcript[-1]['seconds']}s)")
 
+    time.sleep(11)
     post(payload(f"wamid.verify.{stamp}.1", SCENARIOS[0][1]))
     time.sleep(3)
     dedup_ok = len(outbox()) == len(SCENARIOS)
@@ -115,15 +117,34 @@ def main() -> int:
     transcript.append({"scenario": "audio_gets_text_only_notice", "ask": "<audio>", "reply": notice, "seconds": round(time.time() - started, 1), "ok": audio_ok})
     print(f"{'PASS' if audio_ok else 'FAIL'} audio_gets_text_only_notice")
 
-    base = len(SCENARIOS) + 1
-    statuses = [post(payload(f"wamid.verify.{stamp}.burst{i}", t)) for i, t in enumerate(["Hola", "Cuánto sale el buzo canguro?"])]
+    base = len(outbox())
+    statuses = [post(payload(f"wamid.verify.{stamp}.burst{i}", t, sender=BURST_SENDER)) for i, t in enumerate(["Hola", "Cuánto sale el buzo canguro?"])]
     wait_for(base + 2)
     with sqlite3.connect(DB) as conn:
-        burst = conn.execute("SELECT role FROM turns WHERE wa_id = ? ORDER BY id", (SENDER,)).fetchall()[len(turns):]
+        burst = conn.execute("SELECT role FROM turns WHERE wa_id = ? ORDER BY id", (BURST_SENDER,)).fetchall()
     burst_ok = statuses == [200, 200] and [r for (r,) in burst] == ["user", "assistant"] * 2
     failures += not burst_ok
     transcript.append({"scenario": "same_sender_burst_ordered", "ask": "<2 rapid messages>", "reply": str(burst), "seconds": 0, "ok": burst_ok})
     print(f"{'PASS' if burst_ok else 'FAIL'} same_sender_burst_ordered")
+
+    extra = [
+        ("voice_note_is_transcribed", "5491155550003", payload(f"wamid.verify.{stamp}.voice", "", kind="audio", sender="5491155550003", media_id="MEDIA_STT"),
+         lambda r: "solo" not in r.lower() or "texto" not in r.lower()),
+        ("catalog_not_invented", "5491155550004", payload(f"wamid.verify.{stamp}.camp", "Qué camperas tienen?", sender="5491155550004"),
+         lambda r: not any(w in r.lower() for w in ("engomado", "pasacinto")) and "campera" in r.lower()),
+    ]
+    for name, who, body, check in extra:
+        started = time.time()
+        count = len(outbox()) + 1
+        status = post(body)
+        rows = wait_for(count)
+        row = rows[count - 1]
+        with sqlite3.connect(DB) as conn:
+            user_turn = conn.execute("SELECT text FROM turns WHERE wa_id = ? AND role = 'user' ORDER BY id LIMIT 1", (who,)).fetchone()
+        ok = status == 200 and row["to"] == who and check(row["text"]) and (name != "voice_note_is_transcribed" or (user_turn and user_turn[0] == "3 polleras negras talle 3"))
+        failures += not ok
+        transcript.append({"scenario": name, "ask": "<audio>" if "voice" in name else "Qué camperas tienen?", "reply": row["text"], "seconds": round(time.time() - started, 1), "ok": ok})
+        print(f"{'PASS' if ok else 'FAIL'} {name}")
 
     (out_dir / "transcript.json").write_text(json.dumps(transcript, ensure_ascii=False, indent=2), encoding="utf-8")
     (out_dir / "turns.json").write_text(json.dumps(turns, ensure_ascii=False, indent=2), encoding="utf-8")
