@@ -128,8 +128,6 @@ def main() -> int:
     print(f"{'PASS' if burst_ok else 'FAIL'} same_sender_burst_ordered")
 
     extra = [
-        ("voice_note_is_transcribed", "5491155550003", payload(f"wamid.verify.{stamp}.voice", "", kind="audio", sender="5491155550003", media_id="MEDIA_STT"),
-         lambda r: "solo" not in r.lower() or "texto" not in r.lower()),
         ("catalog_not_invented", "5491155550004", payload(f"wamid.verify.{stamp}.camp", "Qué camperas tienen?", sender="5491155550004"),
          lambda r: not any(w in r.lower() for w in ("engomado", "pasacinto")) and "campera" in r.lower()),
     ]
@@ -139,11 +137,9 @@ def main() -> int:
         status = post(body)
         rows = wait_for(count)
         row = rows[count - 1]
-        with sqlite3.connect(DB) as conn:
-            user_turn = conn.execute("SELECT text FROM turns WHERE wa_id = ? AND role = 'user' ORDER BY id LIMIT 1", (who,)).fetchone()
-        ok = status == 200 and row["to"] == who and check(row["text"]) and (name != "voice_note_is_transcribed" or (user_turn and user_turn[0] == "3 polleras negras talle 3"))
+        ok = status == 200 and row["to"] == who and check(row["text"])
         failures += not ok
-        transcript.append({"scenario": name, "ask": "<audio>" if "voice" in name else "Qué camperas tienen?", "reply": row["text"], "seconds": round(time.time() - started, 1), "ok": ok})
+        transcript.append({"scenario": name, "ask": "Qué camperas tienen?", "reply": row["text"], "seconds": round(time.time() - started, 1), "ok": ok})
         print(f"{'PASS' if ok else 'FAIL'} {name}")
 
     (out_dir / "transcript.json").write_text(json.dumps(transcript, ensure_ascii=False, indent=2), encoding="utf-8")

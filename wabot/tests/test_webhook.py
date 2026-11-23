@@ -427,7 +427,7 @@ def test_sin_medios_no_llama_al_image_sender(tmp_path):
     assert events == [("text", "mira")]
 
 
-def _audio_app(tmp_path, transcriber, fetcher):
+def test_audio_recibe_el_aviso_de_solo_texto_y_no_llega_al_responder(tmp_path):
     sent = []
     heard = []
 
@@ -436,73 +436,12 @@ def _audio_app(tmp_path, transcriber, fetcher):
 
     def responder(text: str, history: list, conversation: str) -> Respuesta:
         heard.append(text)
-        return Respuesta(f"re:{text}")
+        return Respuesta("x")
 
     store = MessageStore(str(tmp_path / "w.db"))
     settings = Settings(VERIFY_TOKEN, APP_SECRET, "tok", "PNID", "v0.0", str(tmp_path / "w.db"), "5491100000000")
-    app = app_module.create_app(
-        settings=settings, sender=send, store=store, responder=responder, transcriber=transcriber, audio_fetcher=fetcher
-    )
-    return TestClient(app), sent, heard
-
-
-class _Transcriptor:
-    def __init__(self, texto="quiero dos remeras", error=None):
-        self.texto = texto
-        self.error = error
-        self.calls = 0
-
-    async def transcribir(self, audio: bytes, mime: str) -> str:
-        self.calls += 1
-        if self.error:
-            raise self.error
-        return self.texto
-
-
-def _fetcher(data=b"audio", mime="audio/ogg"):
-    from wabot.media_fetch import Descargada
-
-    async def fetch(media_id: str):
-        return None if data is None else Descargada(data, mime)
-
-    return fetch
-
-
-def test_audio_transcripto_llega_al_responder_como_texto(tmp_path):
-    c, sent, heard = _audio_app(tmp_path, _Transcriptor(), _fetcher())
+    c = TestClient(app_module.create_app(settings=settings, sender=send, store=store, responder=responder))
     assert post(c, media_payload("audio", message_id="wamid.AU1")).status_code == 200
-    assert heard == ["quiero dos remeras"]
-    assert sent == [("5491100000000", "re:quiero dos remeras")]
-
-
-def test_audio_sin_transcriber_cae_al_aviso_de_solo_texto(tmp_path):
-    c, sent, heard = _audio_app(tmp_path, None, None)
-    post(c, media_payload("audio", message_id="wamid.AU2"))
-    assert heard == []
-    assert len(sent) == 1 and "texto" in sent[0][1] and "https://wa.me/5491125255035" in sent[0][1]
-
-
-def test_audio_con_descarga_fallida_cae_al_aviso(tmp_path):
-    c, sent, heard = _audio_app(tmp_path, _Transcriptor(), _fetcher(data=None))
-    post(c, media_payload("audio", message_id="wamid.AU3"))
+    post(c, media_payload("audio", message_id="wamid.AU1"))
     assert heard == [] and len(sent) == 1 and "texto" in sent[0][1]
-
-
-def test_audio_con_transcripcion_fallida_cae_al_aviso(tmp_path):
-    c, sent, heard = _audio_app(tmp_path, _Transcriptor(error=RuntimeError("x")), _fetcher())
-    post(c, media_payload("audio", message_id="wamid.AU4"))
-    assert heard == [] and len(sent) == 1 and "texto" in sent[0][1]
-
-
-def test_audio_con_transcripcion_vacia_cae_al_aviso(tmp_path):
-    c, sent, heard = _audio_app(tmp_path, _Transcriptor(texto="  "), _fetcher())
-    post(c, media_payload("audio", message_id="wamid.AU5"))
-    assert heard == [] and len(sent) == 1 and "texto" in sent[0][1]
-
-
-def test_audio_duplicado_se_transcribe_una_sola_vez(tmp_path):
-    t = _Transcriptor()
-    c, sent, heard = _audio_app(tmp_path, t, _fetcher())
-    post(c, media_payload("audio", message_id="wamid.AU6"))
-    post(c, media_payload("audio", message_id="wamid.AU6"))
-    assert t.calls == 1 and len(heard) == 1
+    assert store.recent("5491100000000", 10) == []

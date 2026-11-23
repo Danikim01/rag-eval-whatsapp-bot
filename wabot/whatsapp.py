@@ -38,16 +38,7 @@ class InboundButtonReply:
     timestamp: float | None = None
 
 
-@dataclass(frozen=True)
-class InboundAudio:
-    message_id: str
-    sender: str
-    media_id: str
-    mime: str
-    timestamp: float | None = None
-
-
-UNSUPPORTED_REPLY_KINDS = frozenset({"image", "video", "document"})
+UNSUPPORTED_REPLY_KINDS = frozenset({"audio", "image", "video", "document"})
 
 
 def verify_signature(app_secret: str, body: bytes, header: str | None) -> bool:
@@ -144,23 +135,6 @@ def extract_unsupported_messages(payload: dict) -> list[InboundUnsupported]:
                 sender = message.get("from")
                 if kind in UNSUPPORTED_REPLY_KINDS and message_id and sender:
                     found.append(InboundUnsupported(message_id=message_id, sender=sender, kind=kind))
-    return found
-
-
-def extract_audio_messages(payload: dict) -> list[InboundAudio]:
-    found: list[InboundAudio] = []
-    for entry in payload.get("entry", []) or []:
-        for change in entry.get("changes", []) or []:
-            value = change.get("value", {}) or {}
-            for message in value.get("messages", []) or []:
-                if message.get("type") != "audio":
-                    continue
-                audio = message.get("audio") or {}
-                message_id, sender, media_id = message.get("id"), message.get("from"), audio.get("id")
-                if message_id and sender and media_id:
-                    found.append(
-                        InboundAudio(message_id, sender, media_id, audio.get("mime_type", ""), _parse_timestamp(message.get("timestamp")))
-                    )
     return found
 
 
