@@ -24,6 +24,7 @@ from business.tenant import load_tenant
 from business.triage import text_only_message
 from wabot.audio_fetch import AudioFetcher, make_graph_audio_fetcher
 from wabot.transcriber import Transcriber, build_transcriber
+from wabot.vocabulario import build_vocabulario
 from wabot.whatsapp import (
     InboundAudio,
     InboundText,
@@ -111,7 +112,7 @@ def create_app(
     image_sender = image_sender or make_graph_image_sender(
         settings.access_token, settings.phone_number_id, settings.graph_api_version
     )
-    transcriber = transcriber or build_transcriber(os.environ)
+    transcriber = transcriber or build_transcriber(os.environ, build_vocabulario())
     if transcriber is not None:
         audio_fetcher = audio_fetcher or make_graph_audio_fetcher(settings.access_token, settings.graph_api_version)
     orders = orders or OrderStore(settings.db_path)
