@@ -90,11 +90,11 @@ class Notifier:
                 await self._sender.text(pedido.wa_id, body)
             elif aprobado:
                 await self._sender.template(
-                    pedido.wa_id, "pedido_aprobado", [name, str(pedido.id), detail, total], []
+                    pedido.wa_id, "pedido_aprobado", [str(pedido.id), detail, total], []
                 )
             else:
                 await self._sender.template(
-                    pedido.wa_id, "pedido_no_confirmado", [name, str(pedido.id), reason], []
+                    pedido.wa_id, "pedido_no_confirmado", [str(pedido.id), reason], []
                 )
         except Exception:
             log.exception("client notice failed order_id=%s", pedido.id)

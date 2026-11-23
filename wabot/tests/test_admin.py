@@ -57,13 +57,13 @@ def test_rechazar_uses_reason(orders, pendiente):
     run(orders, Command("rechazar", pendiente.id, "sin stock"), sender)
     assert orders.get(pendiente.id).estado == "rechazado"
     assert sender.calls[0][2] == "pedido_no_confirmado"
-    assert sender.calls[0][3][2] == "sin stock"
+    assert sender.calls[0][3][1] == "sin stock"
 
 
 def test_rechazar_without_reason_has_default(orders, pendiente):
     sender = FakeSender()
     run(orders, Command("rechazar", pendiente.id, ""), sender)
-    assert sender.calls[0][3][2]
+    assert sender.calls[0][3][1]
 
 
 def test_second_resolution_is_ya_resuelto_and_sends_nothing(orders, pendiente):

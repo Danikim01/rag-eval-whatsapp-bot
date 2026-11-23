@@ -87,7 +87,7 @@ def test_client_approved_outside_window_is_template():
     asyncio.run(notifier(sender, None, None).notify_client(pedido(), True, "", "Ana"))
     kind, to, name, params, payloads = sender.calls[0]
     assert name == "pedido_aprobado"
-    assert params == ["Ana", "12", "Remera lisa negra curva S-XL x2; Jean mom azul T38 x5", "185.400"]
+    assert params == ["12", "Remera lisa negra curva S-XL x2; Jean mom azul T38 x5", "185.400"]
     assert payloads == []
 
 
@@ -96,7 +96,7 @@ def test_client_rejected_outside_window_is_template_with_reason():
     asyncio.run(notifier(sender, None, None).notify_client(pedido(), False, "sin stock", "Ana"))
     kind, to, name, params, payloads = sender.calls[0]
     assert name == "pedido_no_confirmado"
-    assert params == ["Ana", "12", "sin stock"]
+    assert params == ["12", "sin stock"]
 
 
 def test_client_rejected_in_window_is_text_with_reason():
