@@ -41,6 +41,20 @@ from wabot.whatsapp import (
 
 log = logging.getLogger("wabot")
 
+CLIENT_BUTTONS = {
+    "ajustar": "Quiero ajustar el pedido N° {id}",
+    "derivar": "Quiero hablar con una persona del local por el pedido N° {id}",
+}
+
+
+def client_button_text(button_id: str) -> str | None:
+    action, _, order_id = button_id.partition(":")
+    template = CLIENT_BUTTONS.get(action)
+    if template is None or not order_id.isdigit():
+        return None
+    return template.format(id=order_id)
+
+
 def anon(number: str) -> str:
     return hashlib.sha256(number.encode()).hexdigest()[:8]
 
@@ -351,7 +365,13 @@ def create_app(
             log.info("inbound type=button message_id=%s sender=%s", tap.message_id, anon(tap.sender))
             store.touch_inbound(tap.sender, clock() if tap.timestamp is None else tap.timestamp)
             if tap.sender not in settings.admin_phone_numbers:
-                log.warning("ignored non-admin button message_id=%s sender=%s", tap.message_id, anon(tap.sender))
+                text = client_button_text(tap.button_id)
+                if text is None:
+                    log.warning("ignored non-admin button message_id=%s sender=%s", tap.message_id, anon(tap.sender))
+                    continue
+                synthetic = InboundText(tap.message_id, tap.sender, text, tap.timestamp)
+                store.enqueue(synthetic.message_id, synthetic.sender, synthetic.text)
+                background.add_task(handle, synthetic)
                 continue
             background.add_task(handle_admin, tap.message_id, tap.sender, tap.button_id, True)
         for audio in extract_audio_messages(payload):

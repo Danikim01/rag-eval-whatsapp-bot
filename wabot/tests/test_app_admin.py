@@ -243,3 +243,24 @@ def test_inbound_updates_last_inbound(tmp_path):
     client, orders, *_ = build(tmp_path)
     post(client, payload(text("c1", sender=CLIENT, timestamp=NOW, body="hola")))
     assert MessageStore(str(tmp_path / "a.db")).last_inbound(CLIENT) == NOW
+
+
+def test_client_adjust_button_runs_as_text_message(tmp_path):
+    client, orders, sent, responded, _ = build(tmp_path)
+    post(client, payload(button("wamid.adj", CLIENT, "ajustar:12", NOW)))
+    assert len(responded) == 1
+    assert "ajustar" in responded[0][0].lower() and "12" in responded[0][0]
+    assert sent and sent[0][0] == CLIENT
+
+
+def test_client_handoff_button_runs_as_text_message(tmp_path):
+    client, orders, sent, responded, _ = build(tmp_path)
+    post(client, payload(button("wamid.der", CLIENT, "derivar:12", NOW)))
+    assert len(responded) == 1
+    assert "persona" in responded[0][0].lower()
+
+
+def test_client_unknown_button_is_ignored(tmp_path):
+    client, orders, sent, responded, _ = build(tmp_path)
+    post(client, payload(button("wamid.x", CLIENT, "aprobar:12", NOW)))
+    assert responded == [] and sent == []

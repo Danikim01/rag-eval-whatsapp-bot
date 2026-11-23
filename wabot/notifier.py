@@ -94,7 +94,7 @@ class Notifier:
                 )
             else:
                 await self._sender.template(
-                    pedido.wa_id, "pedido_no_confirmado", [str(pedido.id), reason], []
+                    pedido.wa_id, "pedido_no_confirmado", [str(pedido.id), reason], [f"ajustar:{pedido.id}", f"derivar:{pedido.id}"]
                 )
         except Exception:
             log.exception("client notice failed order_id=%s", pedido.id)

@@ -97,6 +97,7 @@ def test_client_rejected_outside_window_is_template_with_reason():
     kind, to, name, params, payloads = sender.calls[0]
     assert name == "pedido_no_confirmado"
     assert params == ["12", "sin stock"]
+    assert payloads == ["ajustar:12", "derivar:12"]
 
 
 def test_client_rejected_in_window_is_text_with_reason():
