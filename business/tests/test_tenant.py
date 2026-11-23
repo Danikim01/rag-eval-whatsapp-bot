@@ -4,7 +4,7 @@ import pytest
 
 from business.tenant import Tenant, TenantNoConfigurado, load_tenant
 
-TOML = 'id = "{id}"\nnombre = "N"\nrubro = "r"\nweb_url = "https://x"\nidentidad = "soy {id}"\n'
+TOML = 'id = "{id}"\nnombre = "N"\nrubro = "r"\nweb_url = "https://x"\ncontacto_phone = "5491100000000"\nidentidad = "soy {id}"\n'
 
 
 def _crear(base: Path, tid: str, id_toml: str | None = None) -> None:

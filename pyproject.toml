@@ -9,6 +9,7 @@ dependencies = [
     "chromadb",
     "fastapi",
     "faster-whisper>=1.2.1",
+    "av<17",
     "httpx",
     "markdown-it-py",
     "pydantic",

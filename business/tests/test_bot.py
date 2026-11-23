@@ -517,3 +517,31 @@ def test_palabras_parecidas_a_reserva_no_redirigen():
     out = reply("mostrame foto de campera", [], OWNER, FakeRetriever(), make_generate("answer"),
                 provider=_agent_provider(), catalogo=StubCatalogo())
     assert out == "ok agente"
+
+
+FAKE_LISTADO = (
+    "*Camperas:*\nCampera cuello redondo bengalina - $13000 - Beige, Marino\n"
+    "Campera cuello redondo engomado - $13000 - Negro\n¿Querés ver fotos de alguna en específico?"
+)
+
+
+def test_listado_escrito_por_el_modelo_se_reintenta_y_usa_la_tool():
+    cat = ListadoCatalogo([_poll("Campera bengalina", "beige", "Camperas")])
+    provider = ScriptedProvider([
+        AssistantMessage(text=FAKE_LISTADO),
+        call("listar_catalogo", categoria="camperas"),
+        AssistantMessage(text="listo"),
+    ])
+    resp = reply_completo("mostrame el catalogo de campera", [], OWNER, FakeRetriever(), make_generate("answer"),
+                          provider=provider, conversation_id="l5", handoff_store={}, catalogo=cat)
+    assert "Campera bengalina - $100 - beige" in resp.texto
+    assert "engomado" not in resp.texto
+    assert "Mirá todo en la web" in resp.texto
+
+
+def test_listado_inventado_persistente_no_llega_al_cliente():
+    cat = ListadoCatalogo([_poll("Campera bengalina", "beige", "Camperas")])
+    provider = ScriptedProvider([AssistantMessage(text=FAKE_LISTADO), AssistantMessage(text=FAKE_LISTADO)])
+    resp = reply_completo("mostrame el catalogo de campera", [], OWNER, FakeRetriever(), make_generate("answer"),
+                          provider=provider, conversation_id="l6", handoff_store={}, catalogo=cat)
+    assert "engomado" not in resp.texto

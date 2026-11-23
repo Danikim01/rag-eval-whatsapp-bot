@@ -18,6 +18,7 @@ class Tenant(BaseModel, frozen=True):
     nombre: str = Field(min_length=1)
     rubro: str = Field(min_length=1)
     web_url: str = Field(min_length=1)
+    contacto_phone: str = Field(pattern=r"^[0-9]{10,15}$")
     identidad: str = Field(min_length=1)
     raiz: Path
 

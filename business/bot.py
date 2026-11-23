@@ -31,6 +31,12 @@ FABRICATED_DRAFT_RETRY = (
     "No llamaste armar_borrador_pedido, así que ese resumen es inventado y no existe ningún pedido. "
     "Llamá armar_borrador_pedido ahora con las prendas que el cliente pidió en la conversación y respondé solo con lo que devuelva."
 )
+FABRICATED_LISTING_PATTERN = re.compile(r"-\s*\$\s*\d[\d.,]*\s*-")
+FABRICATED_LISTING_RETRY = (
+    "No llamaste listar_catalogo, así que ese listado es inventado. "
+    "Llamá listar_catalogo ahora, con categoria solo si el cliente la nombró, y no escribas el listado."
+)
+FABRICATED_LISTING_FALLBACK = "No pude armar el listado ahora. Decime qué prenda buscás y te cuento si la tenemos."
 EMPTY_REPLY_FALLBACK = "Perdoná, no pude procesar tu consulta. ¿Me la repetís?"
 
 CLIENT_TEXT_TOOLS = {"consultar_stock", "listar_catalogo", "armar_borrador_pedido"}
@@ -69,6 +75,12 @@ def _fabricated_draft(result) -> bool:
     if not FABRICATED_DRAFT_PATTERN.search(result.text):
         return False
     return not any(m.get("role") == "tool" and m.get("name") == "armar_borrador_pedido" for m in result.messages)
+
+
+def _fabricated_listing(result) -> bool:
+    if not FABRICATED_LISTING_PATTERN.search(result.text):
+        return False
+    return not any(m.get("role") == "tool" and m.get("name") in CLIENT_TEXT_TOOLS for m in result.messages)
 
 
 def _agent_reply(
@@ -111,6 +123,15 @@ def _agent_reply(
             {"role": "user", "content": FABRICATED_DRAFT_RETRY},
         ]
         result = run_turn(retry, tools, provider)
+    if catalogo is not None and _fabricated_listing(result):
+        retry = [
+            *result.messages,
+            {"role": "assistant", "content": result.text},
+            {"role": "user", "content": FABRICATED_LISTING_RETRY},
+        ]
+        result = run_turn(retry, tools, provider)
+        if _fabricated_listing(result):
+            return Respuesta(FABRICATED_LISTING_FALLBACK)
     stock_text = _last_client_text(result.messages)
     if stock_text in (client_text(STOCK_DOWN_NOTICE), client_text(LISTADO_DOWN_NOTICE)):
         return Respuesta(stock_text)

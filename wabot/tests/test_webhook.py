@@ -278,7 +278,7 @@ def test_unsupported_media_gets_text_only_notice_with_owner_link(client, sent, k
     to, text = sent[0]
     assert to == "5491100000000"
     assert "solo" in text and "texto" in text
-    assert "https://wa.me/5491100000000" in text
+    assert "https://wa.me/5491125255035" in text
 
 
 @pytest.mark.parametrize("kind", ["reaction", "sticker", "unsupported", "system"])
@@ -479,7 +479,7 @@ def test_audio_sin_transcriber_cae_al_aviso_de_solo_texto(tmp_path):
     c, sent, heard = _audio_app(tmp_path, None, None)
     post(c, media_payload("audio", message_id="wamid.AU2"))
     assert heard == []
-    assert len(sent) == 1 and "texto" in sent[0][1] and "https://wa.me/5491100000000" in sent[0][1]
+    assert len(sent) == 1 and "texto" in sent[0][1] and "https://wa.me/5491125255035" in sent[0][1]
 
 
 def test_audio_con_descarga_fallida_cae_al_aviso(tmp_path):

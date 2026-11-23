@@ -20,6 +20,7 @@ from wabot.notifier import GraphOwnerSender, Notifier, OwnerSender
 from wabot.orders import OrderStore
 from wabot.store import MessageStore
 from wabot.sweeper import SWEEP_INTERVAL_SECONDS, run_sweeper
+from business.tenant import load_tenant
 from business.triage import text_only_message
 from wabot.audio_fetch import AudioFetcher, make_graph_audio_fetcher
 from wabot.transcriber import Transcriber, build_transcriber
@@ -107,7 +108,7 @@ def create_app(
     if responder is None:
         from wabot.rag_responder import build_responder
 
-        responder = build_responder(settings.owner_phone_number, orders)
+        responder = build_responder(load_tenant().contacto_phone, orders)
     if stock is None:
         from wabot.stock import build_stock
 
@@ -236,7 +237,7 @@ def create_app(
             log.info("duplicate message_id=%s", message.message_id)
             return
         try:
-            await sender(message.sender, text_only_message(settings.owner_phone_number))
+            await sender(message.sender, text_only_message(load_tenant().contacto_phone))
         except Exception:
             store.release(message.message_id)
             log.exception("unsupported reply failed message_id=%s kind=%s", message.message_id, message.kind)
@@ -264,6 +265,7 @@ def create_app(
             return
         audio_in_flight.add(message.message_id)
         try:
+            await send_typing(message.message_id)
             text = await transcribe(message)
             if text is None:
                 await handle_unsupported(InboundUnsupported(message.message_id, message.sender, "audio"))
