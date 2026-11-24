@@ -42,6 +42,17 @@ class Notifier:
         seen = self._last_inbound(wa_id)
         return seen is not None and self._clock() - seen <= WINDOW_SECONDS
 
+    async def alert_owner(self, text: str) -> bool:
+        if not self._in_window(self._owner):
+            log.warning("owner alert not sent, outside 24h window: %s", text)
+            return False
+        try:
+            await self._sender.text(self._owner, text)
+            return True
+        except Exception:
+            log.exception("owner alert failed")
+            return False
+
     async def notify_owner(self, pedido: Pedido, client_label: str, recordatorio: bool = False) -> bool:
         detail = format_detail(pedido.items)
         total = format_total(pedido.total)

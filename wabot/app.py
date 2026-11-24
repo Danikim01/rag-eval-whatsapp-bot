@@ -81,6 +81,8 @@ RETRY_DELAYS_SECONDS = (2.0, 5.0)
 TYPING_REFRESH_SECONDS = 20.0
 STALE_ON_ARRIVAL_SECONDS = 300
 ANSWER_DEADLINE_SECONDS = 120
+RESPONDER_TIMEOUT_SECONDS = 110.0
+PROVIDER_ERROR_NOTICE = "Tuvimos un problema temporal en el servidor 😊 Una persona del equipo te va a ayudar en breve."
 RATE_LIMIT_MESSAGES = 5
 RATE_LIMIT_WINDOW_SECONDS = 10
 RATE_LIMIT_NOTICE = "Estás enviando mensajes muy rápido. Esperá unos segundos y volvé a escribirme."
@@ -136,20 +138,38 @@ def create_app(
     def expired(arrived_at: float) -> bool:
         return clock() - arrived_at > ANSWER_DEADLINE_SECONDS
 
-    def discard(message: InboundText) -> None:
+    fallbacks_sent: set[str] = set()
+
+    async def fallback(message: InboundText) -> None:
+        if message.message_id in fallbacks_sent:
+            return
+        fallbacks_sent.add(message.message_id)
+        try:
+            await sender(message.sender, PROVIDER_ERROR_NOTICE)
+        except Exception:
+            log.exception("fallback notice failed message_id=%s", message.message_id)
+        await notifier.alert_owner(
+            f"Error temporal del servidor al responder a {message.sender}.\nÚltimo mensaje: {message.text}\nSe le avisó al cliente, hace falta atenderlo a mano."
+        )
+
+    async def discard(message: InboundText) -> None:
         store.record_failure(message.message_id, 1)
         log.warning("discarded past deadline message_id=%s", message.message_id)
+        await fallback(message)
 
     async def attempt_reply(message: InboundText, arrived_at: float) -> Respuesta | None:
         for attempt in range(len(retry_delays) + 1):
             try:
                 if expired(arrived_at):
-                    discard(message)
+                    await discard(message)
                     return None
                 history = store.recent(message.sender, HISTORY_TURNS)
-                respuesta = await asyncio.to_thread(responder, message.text, history, message.sender)
+                respuesta = await asyncio.wait_for(
+                    asyncio.to_thread(responder, message.text, history, message.sender),
+                    timeout=RESPONDER_TIMEOUT_SECONDS,
+                )
                 if expired(arrived_at):
-                    discard(message)
+                    await discard(message)
                     return None
                 await sender(message.sender, respuesta.texto)
                 store.complete(message.message_id, message.sender, message.text, respuesta.texto)
@@ -159,6 +179,7 @@ def create_app(
                 log.exception("reply failed message_id=%s attempt=%d", message.message_id, attempt + 1)
                 if attempt < len(retry_delays):
                     await sleep(retry_delays[attempt])
+        await fallback(message)
         return None
 
     async def send_typing(message_id: str) -> None:

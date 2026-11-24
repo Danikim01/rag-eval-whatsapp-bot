@@ -96,7 +96,7 @@ def test_answer_discarded_when_it_takes_longer_than_the_deadline(tmp_path):
 
     client, store, sent = build(tmp_path, clock=clock, responder=slow)
     post(client, payload(text("w1", timestamp=NOW)))
-    assert sent == []
+    assert sent == [("5491111111111", app_module.PROVIDER_ERROR_NOTICE)]
     assert store.pending() == []
     assert not store.is_done("w1")
 
@@ -207,7 +207,7 @@ def test_responder_receives_the_sender_as_conversation(tmp_path):
     assert sorted(seen) == ["5491111111111", "5493333333333"]
 
 
-def build_with(tmp_path, responder, sender=None, typing_sender=None, retry_delays=(0, 0), typing_refresh=None):
+def build_with(tmp_path, responder, sender=None, typing_sender=None, retry_delays=(0, 0), typing_refresh=None, owner_sender=None, clock=None):
     settings = make_settings(tmp_path)
     store = MessageStore(settings.db_path)
     sent = []
@@ -226,7 +226,8 @@ def build_with(tmp_path, responder, sender=None, typing_sender=None, retry_delay
         typing_sender=typing_sender,
         retry_delays=retry_delays,
         sleep=no_sleep,
-        clock=FakeClock(),
+        clock=clock or FakeClock(),
+        owner_sender=owner_sender,
         **({} if typing_refresh is None else {"typing_refresh_seconds": typing_refresh}),
     )
     return TestClient(app), store, sent
@@ -337,5 +338,84 @@ def test_persistent_failure_stops_after_max_attempts_and_is_not_pending(tmp_path
     client, store, sent = build_with(tmp_path, boom)
     post(client, payload(text("w1")))
     assert len(calls) == app_module.MAX_ATTEMPTS
-    assert sent == []
+    assert sent == [("5491111111111", app_module.PROVIDER_ERROR_NOTICE)]
     assert store.pending() == []
+
+
+class RecordingOwnerSender:
+    def __init__(self):
+        self.texts = []
+
+    async def text(self, to, body):
+        self.texts.append((to, body))
+
+    async def buttons(self, to, body, buttons):
+        pass
+
+    async def template(self, to, name, params, button_payloads):
+        pass
+
+
+def test_provider_failure_tells_customer_and_alerts_owner_once(tmp_path):
+    owner = RecordingOwnerSender()
+    clock = FakeClock()
+
+    def boom(q, h, c):
+        raise ConnectionError("provider down")
+
+    client, store, sent = build_with(tmp_path, boom, owner_sender=owner, clock=clock)
+    store.touch_inbound("5491100000000", NOW)
+    post(client, payload(text("w1", body="quiero stock")))
+    assert sent == [("5491111111111", app_module.PROVIDER_ERROR_NOTICE)]
+    assert len(owner.texts) == 1
+    to, body = owner.texts[0]
+    assert to == "5491100000000"
+    assert "5491111111111" in body
+    assert "quiero stock" in body
+
+
+def test_provider_failure_outside_owner_window_still_tells_customer(tmp_path):
+    owner = RecordingOwnerSender()
+
+    def boom(q, h, c):
+        raise ConnectionError("provider down")
+
+    client, store, sent = build_with(tmp_path, boom, owner_sender=owner)
+    post(client, payload(text("w1")))
+    assert sent == [("5491111111111", app_module.PROVIDER_ERROR_NOTICE)]
+    assert owner.texts == []
+
+
+def test_provider_timeout_triggers_fallback(tmp_path):
+    import time
+
+    owner = RecordingOwnerSender()
+
+    def hang(q, h, c):
+        time.sleep(0.5)
+        return Respuesta("tarde")
+
+    original = app_module.RESPONDER_TIMEOUT_SECONDS
+    app_module.RESPONDER_TIMEOUT_SECONDS = 0.05
+    try:
+        client, store, sent = build_with(tmp_path, hang, owner_sender=owner, retry_delays=())
+        post(client, payload(text("w1")))
+    finally:
+        app_module.RESPONDER_TIMEOUT_SECONDS = original
+    assert sent == [("5491111111111", app_module.PROVIDER_ERROR_NOTICE)]
+
+
+def test_fallback_send_failure_does_not_crash(tmp_path):
+    calls = []
+
+    async def failing_sender(to, body):
+        calls.append(body)
+        raise ConnectionError("graph down")
+
+    def boom(q, h, c):
+        raise ConnectionError("provider down")
+
+    client, store, _ = build_with(tmp_path, boom, sender=failing_sender)
+    response = post(client, payload(text("w1")))
+    assert response.status_code == 200
+    assert app_module.PROVIDER_ERROR_NOTICE in calls
