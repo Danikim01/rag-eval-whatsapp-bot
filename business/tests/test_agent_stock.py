@@ -15,6 +15,9 @@ class FakeFuente:
     def __init__(self, variantes: list[Variante]):
         self.variantes = variantes
 
+    def listar_variantes(self, categoria: str | None = None) -> list[Variante]:
+        return list(self.variantes)
+
     def buscar_variantes(self, modelo: str, color: str | None = None, talle: str | None = None) -> list[Variante]:
         out = [v for v in self.variantes if modelo.lower() in v.modelo.lower()]
         if color:
@@ -319,3 +322,16 @@ def test_color_pedido_inexistente_lista_colores_en_minuscula():
     out = texto(t.run({"modelo": "Pollera tubo bengalina", "color": "rojo"}))
     assert "no viene en color rojo" in out
     assert "marino" in out and "Marino" not in out
+
+
+def test_tela_pedida_que_el_modelo_no_tiene_no_matchea_otra_tela():
+    t = tool(
+        [
+            variante("Pantalon chupin bengalina", "negro", "T3", 10),
+            variante("Campera cuello redondo engomado", "negro", "T1", 5),
+        ]
+    )
+    out = t.run({"modelo": "pantalon chupin engomado", "talle": "3"})
+    assert client_text(out) is None
+    assert "No se encontro" in out
+    assert "10" not in out

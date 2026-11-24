@@ -131,6 +131,30 @@ def _singular(palabra: str) -> str:
     return palabra
 
 
+def _palabras_de_modelos(variantes: list[Variante]) -> set[str]:
+    palabras: set[str] = set()
+    for v in variantes:
+        for p in _palabras(normalizar(v.modelo)):
+            palabras.add(p)
+            palabras.add(_singular(p))
+    return palabras
+
+
+def _sobrante_es_otro_modelo(fuente: FuenteCatalogo, encontradas: list[Variante], sobrantes: list[str]) -> bool:
+    listar = getattr(fuente, "listar_variantes", None)
+    if not sobrantes or listar is None:
+        return False
+    try:
+        conocidas = _palabras_de_modelos(listar())
+    except Exception:
+        return False
+    propias = _palabras_de_modelos(encontradas)
+    return any(
+        (s in conocidas or _singular(s) in conocidas) and s not in propias and _singular(s) not in propias
+        for s in sobrantes
+    )
+
+
 def buscar_modelo(fuente: FuenteCatalogo, texto: str) -> tuple[list[Variante], list[str], str | None]:
     variantes = fuente.buscar_variantes(texto)
     if variantes:
@@ -144,7 +168,10 @@ def buscar_modelo(fuente: FuenteCatalogo, texto: str) -> tuple[list[Variante], l
         for base in (tokens, singulares):
             variantes = fuente.buscar_variantes(" ".join(base[:n]))
             if variantes:
-                return variantes, tokens[n:], talle
+                sobrantes = tokens[n:]
+                if _sobrante_es_otro_modelo(fuente, variantes, sobrantes):
+                    return [], [], talle
+                return variantes, sobrantes, talle
     return [], [], talle
 
 
