@@ -99,7 +99,6 @@ class AnthropicToolProvider:
         payload: dict[str, Any] = {
             "model": self._model,
             "max_tokens": ANTHROPIC_MAX_TOKENS,
-            "temperature": 0,
             "messages": _anthropic_messages(messages),
         }
         if system:

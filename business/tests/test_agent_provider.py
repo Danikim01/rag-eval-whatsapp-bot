@@ -133,6 +133,7 @@ def test_anthropic_sends_headers_tools_and_system():
     sent = body(seen[0])
     assert sent["model"] == "m2"
     assert sent["max_tokens"] > 0
+    assert "temperature" not in sent
     assert sent["system"] == "sos un bot"
     assert sent["messages"] == [{"role": "user", "content": "cotizame 3"}]
     assert sent["tools"] == [

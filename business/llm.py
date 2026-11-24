@@ -78,7 +78,6 @@ def _anthropic_generator(env, client) -> Generator:
             {
                 "model": model,
                 "max_tokens": ANTHROPIC_MAX_TOKENS,
-                "temperature": 0,
                 "messages": [{"role": "user", "content": prompt}],
             },
             120,

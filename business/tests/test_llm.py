@@ -55,6 +55,7 @@ def test_anthropic_generator_sends_key_version_and_parses_text():
     assert seen[0].headers["x-api-key"] == "k"
     assert seen[0].headers["anthropic-version"] == "2023-06-01"
     assert body(seen[0])["max_tokens"] > 0
+    assert "temperature" not in body(seen[0])
     assert body(seen[0])["messages"] == [{"role": "user", "content": "p"}]
 
 
