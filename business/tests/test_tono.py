@@ -45,7 +45,7 @@ def test_con_emoji_vacio_queda_vacio():
 def test_saludo_responde_intro_completo_con_emojis_de_bienvenida():
     out = reply_completo("hola", [], OWNER, FakeRetriever(), make_generate("answer")).texto
     assert cantidad(out) >= 2
-    assert "precios" in out and "stock" in out and "envíos" in out
+    assert "precios" in out and "stock" in out and "envíos" in out and "pedidos" in out
     assert "¿" in out
 
 

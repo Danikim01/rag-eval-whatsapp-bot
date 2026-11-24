@@ -10,7 +10,7 @@ _FILLER = {"dia", "dias", "día", "días", "tarde", "tardes", "noche", "noches",
 
 INTRO = (
     "¡Hola! 👋 Bienvenido/a, soy el asistente virtual de ventas 😊\n"
-    "Te puedo ayudar con fotos y precios de prendas, consulta de stock, {pedidos}compras mínimas, medios de pago, envíos y horarios.\n"
+    "Te puedo ayudar con fotos y precios de prendas, consulta de stock, pedidos, compras mínimas, medios de pago, envíos y horarios.\n"
     "¿En qué te puedo ayudar hoy?"
 )
 SALUDO_CORTO = "¡Hola de nuevo! 😊 ¿En qué te ayudo?"
@@ -25,8 +25,8 @@ def es_saludo(texto: str) -> bool:
     return all(t in _CORE or t in _FILLER or re.fullmatch(r"hol+a+", t) for t in tokens)
 
 
-def intro_message(con_pedidos: bool = False) -> str:
-    return INTRO.format(pedidos="pedidos, " if con_pedidos else "")
+def intro_message() -> str:
+    return INTRO
 
 
 def con_emoji(texto: str) -> str:

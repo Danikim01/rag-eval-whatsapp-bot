@@ -310,7 +310,7 @@ def _reply_raw(
             return Respuesta(resuelto)
     if es_saludo(question):
         ya_presentado = any(role == "assistant" for role, _ in history)
-        return Respuesta(SALUDO_CORTO if ya_presentado else intro_message(con_pedidos=orders is not None))
+        return Respuesta(SALUDO_CORTO if ya_presentado else intro_message())
     if provider is not None and catalogo is not None and orders is None and ORDER_PATTERN.search(question):
         return Respuesta(ORDER_REDIRECT.format(owner=owner_number))
     action = triage(question, history, generate)
