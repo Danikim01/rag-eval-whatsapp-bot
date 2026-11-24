@@ -83,13 +83,13 @@ def test_estado_vigente_se_inyecta_en_el_prompt(orders, estados):
 
 
 def test_sin_estado_no_hay_bloque(orders, estados):
-    provider = turno("hola", orders, estados, [AssistantMessage(text="ok")])
+    provider = turno("precio del envio", orders, estados, [AssistantMessage(text="ok")])
     assert BLOQUE not in prompt_de(provider).lower()
 
 
 def test_estado_no_se_filtra_a_otro_cliente(orders, estados):
     estados.save(WA, EstadoConversacion(modelo="Remera", cantidad=6))
-    provider = turno("hola", orders, estados, [AssistantMessage(text="ok")], wa="5491199999999")
+    provider = turno("precio del envio", orders, estados, [AssistantMessage(text="ok")], wa="5491199999999")
     assert BLOQUE not in prompt_de(provider).lower()
 
 
@@ -152,7 +152,7 @@ def test_cerrar_borrador_de_otro_no_borra_estado_ajeno(orders, estados):
 
 
 def test_ninguna_tool_escribe_estado_para_el_modelo(orders, estados):
-    provider = turno("hola", orders, estados, [AssistantMessage(text="ok")])
+    provider = turno("precio del envio", orders, estados, [AssistantMessage(text="ok")])
     nombres = provider.calls[0][1]
     assert not any("estado" in n for n in nombres)
 

@@ -22,6 +22,7 @@ from business.catalogo.medidas import MedidasSheet
 from business.estado import EstadoCollector, EstadoStore
 from business.rag import Retriever, answer
 from business.respuesta import Respuesta
+from business.tono import SALUDO_CORTO, con_emoji, es_saludo, intro_message
 from business.triage import History, clarify_message, handoff_message, triage
 from wabot.orders import OrderStore
 
@@ -283,7 +284,7 @@ def _resolver_borrador(question: str, conversation_id: str, orders: OrderStore) 
     return PEDIDO_CANCELADO if orders.cancelar(borrador.id) else None
 
 
-def reply(
+def _reply_raw(
     question: str,
     history: History,
     owner_number: str,
@@ -307,6 +308,9 @@ def reply(
             if estados is not None:
                 estados.clear(conversation_id)
             return Respuesta(resuelto)
+    if es_saludo(question):
+        ya_presentado = any(role == "assistant" for role, _ in history)
+        return Respuesta(SALUDO_CORTO if ya_presentado else intro_message(con_pedidos=orders is not None))
     if provider is not None and catalogo is not None and orders is None and ORDER_PATTERN.search(question):
         return Respuesta(ORDER_REDIRECT.format(owner=owner_number))
     action = triage(question, history, generate)
@@ -322,3 +326,8 @@ def reply(
     return _agent_reply(
         question, history, owner_number, retriever, provider, today, k, conversation_id, store, catalogo, fotos, enviadas, orders, medidas, estados
     )
+
+
+def reply(*args, **kwargs) -> Respuesta:
+    respuesta = _reply_raw(*args, **kwargs)
+    return Respuesta(con_emoji(respuesta.texto), respuesta.medios)

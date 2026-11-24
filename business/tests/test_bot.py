@@ -1,3 +1,6 @@
+import re
+
+from business.tono import EMOJI_PATTERN
 from business.bot import reply as reply_completo
 from business.rag import build_prompt
 from business.triage import CLARIFY_MARKER
@@ -5,8 +8,12 @@ from business.triage import CLARIFY_MARKER
 OWNER = "5491112345678"
 
 
+def sin_emoji(texto):
+    return re.sub(r" ?" + EMOJI_PATTERN.pattern, "", texto).rstrip()
+
+
 def reply(*args, **kwargs):
-    return reply_completo(*args, **kwargs).texto
+    return sin_emoji(reply_completo(*args, **kwargs).texto)
 
 
 class FakeRetriever:
@@ -137,10 +144,10 @@ def test_consultar_stock_available_only_with_catalogo():
             return []
 
     with_cat = ScriptedProvider([AssistantMessage(text="a")])
-    reply("hola", [], OWNER, FakeRetriever(), make_generate("answer"),
+    reply("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"),
           provider=with_cat, conversation_id="c8", handoff_store={}, catalogo=Vacio())
     without = ScriptedProvider([AssistantMessage(text="a")])
-    reply("hola", [], OWNER, FakeRetriever(), make_generate("answer"),
+    reply("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"),
           provider=without, conversation_id="c9", handoff_store={})
     assert "consultar_stock" in with_cat.calls[0][1]
     assert "consultar_stock" not in without.calls[0][1]
@@ -152,7 +159,7 @@ def test_empty_model_text_falls_back_to_retry_message():
     from business.bot import EMPTY_REPLY_FALLBACK
 
     provider = ScriptedProvider([AssistantMessage(text="   ")])
-    out = reply("hola", [], OWNER, FakeRetriever(), make_generate("answer"),
+    out = reply("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"),
                 provider=provider, conversation_id="c10", handoff_store={})
     assert out == EMPTY_REPLY_FALLBACK
 
@@ -336,7 +343,7 @@ def test_mostrar_producto_available_only_with_catalogo_and_prompt_directive():
     with_cat = ScriptedProvider([AssistantMessage(text="a")])
     _reply_raw(with_cat, cat, "p1")
     without = ScriptedProvider([AssistantMessage(text="a")])
-    reply("hola", [], OWNER, FakeRetriever(), make_generate("answer"),
+    reply("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"),
           provider=without, conversation_id="p2", handoff_store={})
     assert "mostrar_producto" in with_cat.calls[0][1]
     assert "mostrar_producto" not in without.calls[0][1]
@@ -351,7 +358,7 @@ def test_fotos_llegan_en_la_respuesta():
         AssistantMessage(text="Acá tenés la remera roja."),
     ])
     out = _reply_raw(provider, cat, "p3")
-    assert out.texto == "Acá tenés la remera roja."
+    assert sin_emoji(out.texto) == "Acá tenés la remera roja."
     assert len(out.medios) == 1
     assert out.medios[0].url == "https://example.com/f.jpg"
     assert "12000" in out.medios[0].caption
@@ -445,10 +452,10 @@ def test_listado_down_is_returned_to_client_and_beats_handoff():
 
 def test_listado_tool_registered_and_prompt_only_with_catalogo():
     with_cat = ScriptedProvider([AssistantMessage(text="a")])
-    reply("hola", [], OWNER, FakeRetriever(), make_generate("answer"),
+    reply("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"),
           provider=with_cat, conversation_id="l4", handoff_store={}, catalogo=ListadoCatalogo([]))
     without = ScriptedProvider([AssistantMessage(text="a")])
-    reply("hola", [], OWNER, FakeRetriever(), make_generate("answer"),
+    reply("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"),
           provider=without, conversation_id="l5", handoff_store={})
     assert "listar_catalogo" in with_cat.calls[0][1]
     assert "listar_catalogo" in with_cat.calls[0][0][0]["content"]
@@ -588,10 +595,10 @@ def test_consultar_medidas_se_registra_solo_con_catalogo_y_medidas():
 
     cat = FakeCatalogo([_variante_foto("Remera", "Rojo")])
     con = ScriptedProvider([AssistantMessage(text="a")])
-    reply_raw("hola", [], OWNER, FakeRetriever(), make_generate("answer"), provider=con,
+    reply_raw("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"), provider=con,
               conversation_id="m1", handoff_store={}, catalogo=cat, medidas=_HojaMedidas())
     sin = ScriptedProvider([AssistantMessage(text="a")])
-    reply_raw("hola", [], OWNER, FakeRetriever(), make_generate("answer"), provider=sin,
+    reply_raw("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"), provider=sin,
               conversation_id="m2", handoff_store={}, catalogo=cat)
     assert "consultar_medidas" in con.calls[0][1]
     assert "consultar_medidas" not in sin.calls[0][1]

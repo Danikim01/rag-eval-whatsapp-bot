@@ -1,3 +1,6 @@
+import re
+
+from business.tono import EMOJI_PATTERN
 import pytest
 
 from business.agent.provider import AssistantMessage, ToolCall
@@ -43,12 +46,16 @@ def borrador(orders):
     return orders.crear_borrador(WA, items, 6000)
 
 
+def sin_emoji(texto):
+    return re.sub(r" ?" + EMOJI_PATTERN.pattern, "", texto).rstrip()
+
+
 def responder(texto, orders, provider=None, gen=generate, catalogo=None):
-    return reply_completo(
+    return sin_emoji(reply_completo(
         texto, [], OWNER, FakeRetriever(), gen,
         provider=provider or ScriptedProvider([]), catalogo=catalogo or FakeFuente([]),
         conversation_id=WA, handoff_store={}, orders=orders,
-    ).texto
+    ).texto)
 
 
 @pytest.mark.parametrize("texto", ["sí", "Si", "si!", "dale", "Confirmo", "ok", "Sí, confirmo"])
