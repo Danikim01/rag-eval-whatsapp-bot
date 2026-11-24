@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 
-from business.agent.tools import Tool
+from business.agent.tools import NullableStr, Tool
 from business.catalogo.fuente import FuenteCatalogo
 from business.catalogo.medidas import Ficha, MedidasSheet
 
@@ -12,7 +12,7 @@ SIN_DATO = (
 
 class ConsultarMedidasArgs(BaseModel):
     modelo: str = Field(min_length=1, max_length=200, description="Nombre del modelo, por ejemplo 'pollera mini bengalina'")
-    talle: str | None = Field(default=None, max_length=20, description="Talle consultado, por ejemplo 'T2'. Omitilo para ver todos los talles")
+    talle: NullableStr = Field(default=None, max_length=20, description="Talle consultado, por ejemplo 'T2'. Omitilo para ver todos los talles")
 
 
 def _medidas_txt(medidas: dict[str, float]) -> str:

@@ -2,7 +2,7 @@ import re
 
 from pydantic import BaseModel, Field
 
-from business.agent.tools import Tool
+from business.agent.tools import NullableStr, Tool
 from business.agent.tools_catalog import MAX_UNITS
 from business.estado import EstadoCollector
 from business.catalogo.fuente import FuenteCatalogo, Variante
@@ -56,8 +56,8 @@ TODOS_LOS_COLORES = {"todos", "todas", "todo", "cualquiera", "cualquier color", 
 
 class ConsultarStockArgs(BaseModel):
     modelo: str = Field(min_length=1, max_length=100, description="Solo el nombre del modelo, sin color ni talle")
-    color: str | None = Field(default=None, max_length=50, description="Color pedido, solo si lo dijo el cliente")
-    talle: str | None = Field(default=None, max_length=20, description="Talle pedido, solo si lo dijo el cliente")
+    color: NullableStr = Field(default=None, max_length=50, description="Color pedido, solo si lo dijo el cliente")
+    talle: NullableStr = Field(default=None, max_length=20, description="Talle pedido, solo si lo dijo el cliente")
     cantidad: int | None = Field(
         default=None, ge=1, le=MAX_UNITS, description="Unidades pedidas, solo si el cliente las dijo. Nunca asumas 1"
     )

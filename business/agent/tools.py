@@ -1,8 +1,19 @@
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, BeforeValidator, ValidationError
+
+NULL_LIKE = {"", "null", "none", "n/a", "na", "undefined", "ninguno", "ninguna", "nil"}
+
+
+def _null_like_to_none(value: Any) -> Any:
+    if isinstance(value, str) and value.strip().lower() in NULL_LIKE:
+        return None
+    return value
+
+
+NullableStr = Annotated[str | None, BeforeValidator(_null_like_to_none)]
 
 
 @dataclass(frozen=True)

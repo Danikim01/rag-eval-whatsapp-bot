@@ -4,7 +4,7 @@ from typing import Protocol
 
 from business.agent.fotos_enviadas import FotosEnviadas
 from business.agent.media import MediaCollector
-from business.agent.tools import Tool
+from business.agent.tools import NullableStr, Tool
 from business.agent.tools_stock import TODOS_LOS_COLORES, _mencionada, _opciones, _palabras
 from business.catalogo.fuente import FuenteCatalogo, Variante
 from business.catalogo.sheet import normalizar, raiz_color
@@ -20,7 +20,7 @@ class FotosPorColor(Protocol):
 
 class ProductoItem(BaseModel):
     modelo: str = Field(min_length=1, max_length=100, description="Solo el nombre del modelo, sin color ni talle")
-    color: str | None = Field(default=None, max_length=50, description="Color pedido, solo si lo dijo el cliente")
+    color: NullableStr = Field(default=None, max_length=50, description="Color pedido, solo si lo dijo el cliente")
 
 
 class MostrarProductoArgs(BaseModel):

@@ -175,6 +175,19 @@ def test_talle_not_offered_lists_talles_for_color():
     assert "M, S" in out
 
 
+@pytest.mark.parametrize("vacio", ["null", "None", "none", "", "  ", "N/A", "undefined", "ninguno"])
+def test_null_like_talle_is_treated_as_missing(vacio):
+    out = multi().run({"modelo": "Remera basica", "color": "rojo", "talle": vacio})
+    assert "no viene en talle" not in out
+    assert "null" not in out.lower()
+
+
+@pytest.mark.parametrize("vacio", ["null", "None", ""])
+def test_null_like_color_is_treated_as_missing(vacio):
+    out = multi().run({"modelo": "Remera basica", "color": vacio, "talle": "M", "cantidad": 1})
+    assert "no viene en color" not in out
+
+
 def test_single_variant_model_needs_only_cantidad():
     t = tool([variante("Campera", "verde", "M", 4)])
     assert t.run({"modelo": "Campera"}).count("color") == 0

@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field
 
 from business.agent.surtido import repartir
-from business.agent.tools import Tool
+from business.agent.tools import NullableStr, Tool
 from business.agent.tools_catalog import MAX_UNITS
 from business.agent.tools_stock import _TALLE_EN_TEXTO, CLIENT_MARK, _filtrar, buscar_modelo, clave_talle, etiqueta_talle, _mencionada, _opciones, _palabras, _stock_por_talle, sin_tela
 from business.catalogo.fuente import FuenteCatalogo, Variante
@@ -17,8 +17,8 @@ MAX_VARIANTES = 12
 
 class ItemPedido(BaseModel):
     modelo: str = Field(min_length=1, max_length=100, description="Solo el nombre del modelo, sin color ni talle")
-    color: str | None = Field(default=None, min_length=1, max_length=50, description="Color que dijo el cliente, nunca la tela (bengalina, engomado). Omitir si no lo dijo")
-    talle: str | None = Field(default=None, min_length=1, max_length=20, description="Talle que dijo el cliente. Omitir si no lo dijo")
+    color: NullableStr = Field(default=None, min_length=1, max_length=50, description="Color que dijo el cliente, nunca la tela (bengalina, engomado). Omitir si no lo dijo")
+    talle: NullableStr = Field(default=None, min_length=1, max_length=20, description="Talle que dijo el cliente. Omitir si no lo dijo")
     cantidad: int = Field(ge=1, le=MAX_UNITS, description="Unidades que dijo el cliente")
     surtido: bool = Field(default=False, description="true si el cliente pidio surtido, variado, de todos los colores, o una cantidad sin decir color. El codigo reparte los colores")
     uno_por_variante: bool = Field(default=False, description="true si el cliente pidio uno por talle y color, una de cada una, uno de cada. El codigo arma 1 unidad de cada talle y color con stock. Si dijo un color, solo ese. Pasar cantidad=1")
