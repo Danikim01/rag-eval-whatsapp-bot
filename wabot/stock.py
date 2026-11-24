@@ -14,7 +14,7 @@ def build_stock(orders: OrderStore) -> "StockSync":
 
 
 def stock_enabled() -> bool:
-    return os.environ.get(ENV_SWITCH, "").strip().lower() in {"1", "true", "yes", "on"}
+    return os.environ.get(ENV_SWITCH, "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
 class StockSync:

@@ -96,6 +96,9 @@ def test_stock_switch_env(monkeypatch):
     from wabot.stock import stock_enabled
 
     monkeypatch.delenv("STOCK_DECREMENT", raising=False)
-    assert not stock_enabled()
+    assert stock_enabled()
     monkeypatch.setenv("STOCK_DECREMENT", "1")
     assert stock_enabled()
+    for off in ("0", "false", "no", "off"):
+        monkeypatch.setenv("STOCK_DECREMENT", off)
+        assert not stock_enabled()
