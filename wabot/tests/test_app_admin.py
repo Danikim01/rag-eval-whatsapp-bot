@@ -245,12 +245,25 @@ def test_inbound_updates_last_inbound(tmp_path):
     assert MessageStore(str(tmp_path / "a.db")).last_inbound(CLIENT) == NOW
 
 
-def test_client_adjust_button_runs_as_text_message(tmp_path):
+def test_client_adjust_button_shows_rejected_order_and_asks_what_to_change(tmp_path):
     client, orders, sent, responded, _ = build(tmp_path)
-    post(client, payload(button("wamid.adj", CLIENT, "ajustar:12", NOW)))
+    p = pendiente(orders)
+    orders.rechazar(p.id)
+    post(client, payload(button("wamid.adj", CLIENT, f"ajustar:{p.id}", NOW)))
+    assert responded == []
+    assert len(sent) == 1 and sent[0][0] == CLIENT
+    body = sent[0][1]
+    assert "Remera Negro talle M: 6 x $1000" in body
+    assert "cambiar" in body.lower()
+    history = MessageStore(str(tmp_path / "a.db")).recent(CLIENT, 4)
+    assert history[-1] == ("assistant", body)
+
+
+def test_client_adjust_button_for_unknown_order_runs_as_text_message(tmp_path):
+    client, orders, sent, responded, _ = build(tmp_path)
+    post(client, payload(button("wamid.adj2", CLIENT, "ajustar:12", NOW)))
     assert len(responded) == 1
     assert "ajustar" in responded[0][0].lower() and "12" in responded[0][0]
-    assert sent and sent[0][0] == CLIENT
 
 
 def test_client_handoff_button_runs_as_text_message(tmp_path):

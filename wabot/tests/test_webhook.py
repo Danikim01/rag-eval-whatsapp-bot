@@ -348,14 +348,14 @@ def test_same_sender_burst_is_processed_in_order_with_shared_history(tmp_path):
 def test_different_senders_are_processed_in_parallel(tmp_path):
     import time
 
-    application, sent, _ = _burst_app(tmp_path, 0.4)
+    application, sent, _ = _burst_app(tmp_path, 1.0)
     started = time.time()
     _fire(
         application,
         [inbound_payload(message_id="wamid.P1", sender="5491100000001"), inbound_payload(message_id="wamid.P2", sender="5491100000002")],
     )
     assert len(sent) == 2
-    assert time.time() - started < 0.75
+    assert time.time() - started < 1.7
 
 
 def _image_app(tmp_path, medios, image_sender):

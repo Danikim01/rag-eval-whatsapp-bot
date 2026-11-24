@@ -206,3 +206,22 @@ def test_build_tool_provider_picks_anthropic():
 def test_build_tool_provider_rejects_unknown():
     with pytest.raises(RuntimeError, match="Unknown LLM_PROVIDER"):
         build_tool_provider({"LLM_PROVIDER": "nope"})
+
+
+def test_ollama_pins_keep_alive_and_num_ctx_by_default():
+    seen = []
+    c = client_returning({"message": {"role": "assistant", "content": "hola"}}, seen)
+    OllamaToolProvider({}, client=c).chat([{"role": "user", "content": "hola"}], [])
+    sent = body(seen[0])
+    assert sent["keep_alive"] == "30m"
+    assert sent["options"]["num_ctx"] == 8192
+
+
+def test_ollama_keep_alive_and_num_ctx_come_from_env():
+    seen = []
+    c = client_returning({"message": {"role": "assistant", "content": "hola"}}, seen)
+    env = {"OLLAMA_KEEP_ALIVE": "1h", "OLLAMA_NUM_CTX": "16384"}
+    OllamaToolProvider(env, client=c).chat([{"role": "user", "content": "hola"}], [])
+    sent = body(seen[0])
+    assert sent["keep_alive"] == "1h"
+    assert sent["options"]["num_ctx"] == 16384

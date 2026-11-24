@@ -65,3 +65,14 @@ def test_owner_link_is_urlencoded_and_carries_question_and_reason():
     assert " " not in link
     assert "Hacen%20bordado%3F" in link or "Hacen+bordado%3F" in link
     assert "pedido" in link
+
+
+def test_prompt_does_not_treat_ordinary_purchase_as_handoff():
+    prompt = build_triage_prompt("separame uno por talle y color", [])
+    assert "NO es handoff" in prompt
+    assert "nunca por ser un pedido" in prompt
+
+
+def test_prompt_keeps_explicit_person_request_as_handoff():
+    prompt = build_triage_prompt("quiero hablar con una persona", [])
+    assert "pide explícitamente hablar con una persona" in prompt

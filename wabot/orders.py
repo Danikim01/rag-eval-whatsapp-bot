@@ -43,6 +43,8 @@ TRANSITIONS = {
     "vencer": ("pendiente", "vencido"),
 }
 
+TERMINAL_STATES = ("aprobado", "rechazado", "vencido", "cancelado")
+
 COLUMNS = "id, wa_id, items, total, estado, reemplaza_a, creado_en, recordado_en, vence_en"
 
 
@@ -196,6 +198,18 @@ class OrderStore:
                 (ahora,),
             ).fetchall()
         return [_pedido(row) for row in rows]
+
+    def prune(self, retention_days: int, max_turns_per_sender: int = 0, ahora: float | None = None) -> None:
+        ahora = time.time() if ahora is None else ahora
+        cutoff = ahora - retention_days * 86400
+        marks = ", ".join("?" for _ in TERMINAL_STATES)
+        with self._lock:
+            self._conn.execute(
+                f"DELETE FROM pedidos WHERE estado IN ({marks}) AND creado_en < ?",
+                (*TERMINAL_STATES, cutoff),
+            )
+            self._conn.commit()
+            self._conn.execute("VACUUM")
 
     def cancelar(self, pedido_id: int) -> bool:
         return self._transition("cancelar", pedido_id)

@@ -192,6 +192,29 @@ def test_bare_xml_tool_call_without_arguments_is_executed():
     assert provider.seen[1][0][-1]["content"].startswith("Error")
 
 
+def test_bare_tool_name_as_whole_reply_is_executed():
+    provider = ScriptedProvider(
+        [AssistantMessage(text="cotizar"), AssistantMessage(text="falta el modelo")]
+    )
+    result = run_turn([{"role": "user", "content": "x"}], [make_tool()], provider)
+    assert result.tool_calls_made == 1
+    assert result.text == "falta el modelo"
+
+
+def test_bare_tool_name_with_call_parentheses_or_backticks_is_executed():
+    for text in ("cotizar()", "`cotizar`", " Cotizar \n"):
+        provider = ScriptedProvider([AssistantMessage(text=text), AssistantMessage(text="listo")])
+        result = run_turn([{"role": "user", "content": "x"}], [make_tool()], provider)
+        assert result.tool_calls_made == 1, text
+
+
+def test_sentence_mentioning_tool_name_is_left_alone():
+    provider = ScriptedProvider([AssistantMessage(text="Puedo cotizar lo que quieras")])
+    result = run_turn([{"role": "user", "content": "x"}], [make_tool()], provider)
+    assert result.tool_calls_made == 0
+    assert result.text == "Puedo cotizar lo que quieras"
+
+
 def test_ordinary_text_with_angle_brackets_is_left_alone():
     provider = ScriptedProvider([AssistantMessage(text="Entre <b>10</b> y 20 unidades")])
     result = run_turn([{"role": "user", "content": "x"}], [make_tool()], provider)
@@ -203,3 +226,28 @@ def test_unknown_xml_tag_is_left_alone():
     provider = ScriptedProvider([AssistantMessage(text='<borrar_todo x="1"/>')])
     result = run_turn([{"role": "user", "content": "x"}], [make_tool()], provider)
     assert result.tool_calls_made == 0
+
+
+def test_long_tool_result_is_truncated_in_history():
+    from business.agent.loop import MAX_TOOL_RESULT_CHARS, TRUNCATION_MARKER
+
+    class BigInput(BaseModel):
+        pass
+
+    big = Tool(name="grande", description="d", input_model=BigInput, fn=lambda args: "x" * (MAX_TOOL_RESULT_CHARS * 3))
+    provider = ScriptedProvider(
+        [AssistantMessage("", [ToolCall(id="1", name="grande", arguments={})]), AssistantMessage("listo", [])]
+    )
+    result = run_turn([{"role": "user", "content": "hola"}], [big], provider)
+    tool_msg = next(m for m in result.messages if m["role"] == "tool")
+    assert len(tool_msg["content"]) <= MAX_TOOL_RESULT_CHARS + len(TRUNCATION_MARKER)
+    assert tool_msg["content"].endswith(TRUNCATION_MARKER)
+
+
+def test_short_tool_result_is_untouched():
+    provider = ScriptedProvider(
+        [AssistantMessage("", [ToolCall(id="1", name="cotizar", arguments={"modelo": "a", "cantidad": 1})]), AssistantMessage("listo", [])]
+    )
+    result = run_turn([{"role": "user", "content": "hola"}], [make_tool()], provider)
+    tool_msg = next(m for m in result.messages if m["role"] == "tool")
+    assert tool_msg["content"] == "a x1"

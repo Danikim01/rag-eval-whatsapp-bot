@@ -22,6 +22,7 @@ class FotosEnviadas:
         self._envios: dict[str, list[float]] = {}
         self._clock = clock
         self._enviadas: dict[Clave, dict[str, float]] = {}
+        self._nombres: dict[tuple[str, str], str] = {}
 
     @classmethod
     def desde_env(cls, clock: Callable[[], float] = time.monotonic) -> "FotosEnviadas":
@@ -51,6 +52,16 @@ class FotosEnviadas:
                 self._enviadas[clave] = vigentes
             else:
                 del self._enviadas[clave]
+        for conversacion in list(self._envios):
+            vigentes = [t for t in self._envios[conversacion] if ahora - t < self._ttl]
+            if vigentes:
+                self._envios[conversacion] = vigentes
+            else:
+                del self._envios[conversacion]
+        activas = {(c, m) for c, m, _ in self._enviadas}
+        for clave_nombre in list(self._nombres):
+            if clave_nombre not in activas:
+                del self._nombres[clave_nombre]
 
     def pendientes(
         self, conversacion: str, modelo: str, color: str | None, urls: list[str]
@@ -63,11 +74,23 @@ class FotosEnviadas:
         self, conversacion: str, modelo: str, color: str | None, urls: list[str]
     ) -> None:
         ahora = self._clock()
+        self._nombres[(conversacion, normalizar(modelo))] = modelo
         registro = self._enviadas.setdefault(self._clave(conversacion, modelo, color), {})
         envios = self._envios.setdefault(conversacion, [])
         for url in urls:
             registro[url] = ahora
             envios.append(ahora)
+
+    def modelos(self, conversacion: str) -> list[str]:
+        self._purgar()
+        nombres: list[str] = []
+        for (conv, modelo, _), _urls in self._enviadas.items():
+            if conv != conversacion:
+                continue
+            nombre = self._nombres.get((conv, modelo), modelo)
+            if nombre not in nombres:
+                nombres.append(nombre)
+        return nombres
 
     def cupo(self, conversacion: str) -> int:
         ahora = self._clock()

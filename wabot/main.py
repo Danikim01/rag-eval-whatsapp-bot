@@ -1,7 +1,8 @@
-import logging
+import os
 
 from wabot.app import create_app
+from wabot.logconfig import configure_logging
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+configure_logging(os.environ)
 
 app = create_app()

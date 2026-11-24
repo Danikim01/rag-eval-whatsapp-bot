@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from typing import Protocol
 
 from wabot.notifier import Notifier
 from wabot.admin import CLIENT_NAME, DEFAULT_REASON
@@ -44,3 +45,25 @@ async def run_sweeper(
         except Exception:
             log.exception("sweep failed")
         await sleep(interval)
+
+
+PRUNE_INTERVAL_SECONDS = env_seconds("PRUNE_INTERVAL_SECONDS", 6 * 3600.0)
+
+
+async def run_pruner(
+    store: "Prunable",
+    retention_days: int,
+    max_turns_per_sender: int,
+    interval: float = PRUNE_INTERVAL_SECONDS,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> None:
+    while True:
+        try:
+            await asyncio.to_thread(store.prune, retention_days, max_turns_per_sender)
+        except Exception:
+            log.exception("prune failed")
+        await sleep(interval)
+
+
+class Prunable(Protocol):
+    def prune(self, retention_days: int, max_turns_per_sender: int) -> None: ...

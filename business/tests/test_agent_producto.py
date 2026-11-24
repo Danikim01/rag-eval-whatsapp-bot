@@ -518,3 +518,49 @@ def test_modelo_inexistente_en_fotos_no_empuja_a_derivar():
     out = t.run({"items": [{"modelo": "pantalon recto"}]})
     assert "derivar" not in out.lower()
     assert "no lo tenemos" in out.lower()
+
+
+class FuentePorTokens(FakeFuente):
+    def buscar_variantes(self, modelo, color=None, talle=None):
+        tokens = modelo.lower().split()
+        out = [x for x in self.variantes if all(t in f"{x.modelo} {x.color}".lower() for t in tokens)]
+        if color:
+            out = [x for x in out if x.color.lower() == color.lower()]
+        return out
+
+
+def test_color_inventado_para_un_modelo_unico_no_se_pega_a_otro_modelo():
+    variantes = [
+        v("Pollera tubo bengalina", "marino"),
+        v("Pollera mini bengalina", "negro"),
+        v("Pollera mini engomado", "negro"),
+    ]
+    collector = MediaCollector()
+    t = build_mostrar_producto(FuentePorTokens(variantes), collector, fotos=HojaDeVariantes(variantes))
+    out = t.run({"items": [{"modelo": "pollera tubo bengalina", "color": "negro"}]})
+    assert "mini" not in out
+    assert "marino" in out
+    assert collector.imagenes() == ()
+
+
+def test_color_inventado_que_el_cliente_no_dijo_se_ignora():
+    variantes = [v("Pollera tubo bengalina", "Marino")]
+    collector = MediaCollector()
+    t = build_mostrar_producto(
+        FakeFuente(variantes), collector, fotos=HojaDeVariantes(variantes),
+        pregunta="Tenes fotos de la pollera tubo bengalina?",
+    )
+    t.run({"items": [{"modelo": "pollera tubo bengalina", "color": "negro"}]})
+    assert len(collector.imagenes()) == 1
+
+
+def test_color_que_el_cliente_si_dijo_se_respeta():
+    variantes = [v("Pollera tubo bengalina", "Marino")]
+    collector = MediaCollector()
+    t = build_mostrar_producto(
+        FakeFuente(variantes), collector, fotos=HojaDeVariantes(variantes),
+        pregunta="Tenes fotos de la pollera tubo bengalina negra?",
+    )
+    out = t.run({"items": [{"modelo": "pollera tubo bengalina", "color": "negro"}]})
+    assert collector.imagenes() == ()
+    assert "no viene en color negro" in out

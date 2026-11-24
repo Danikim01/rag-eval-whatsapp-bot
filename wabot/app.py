@@ -19,7 +19,7 @@ from wabot.limiter import SlidingWindowLimiter, Verdict
 from wabot.notifier import GraphOwnerSender, Notifier, OwnerSender
 from wabot.orders import OrderStore
 from wabot.store import MessageStore
-from wabot.sweeper import SWEEP_INTERVAL_SECONDS, run_sweeper
+from wabot.sweeper import SWEEP_INTERVAL_SECONDS, run_pruner, run_sweeper
 from business.tenant import load_tenant
 from business.triage import text_only_message
 from wabot.whatsapp import (
@@ -51,6 +51,17 @@ def client_button_text(button_id: str) -> str | None:
     return template.format(id=order_id)
 
 
+def adjust_message(pedido) -> str:
+    lines = [
+        f"- {i.modelo} {i.color} talle {i.talle}: {i.cantidad} x ${i.precio}" for i in pedido.items
+    ]
+    return (
+        f"Este era tu pedido N° {pedido.id}:\n"
+        + "\n".join(lines)
+        + f"\nTotal: ${pedido.total}\n¿Qué querés cambiar? Decime el modelo, color, talle o cantidad y te armo uno nuevo."
+    )
+
+
 def anon(number: str) -> str:
     return hashlib.sha256(number.encode()).hexdigest()[:8]
 
@@ -61,7 +72,7 @@ TypingSender = Callable[[str], Awaitable[None]]
 Sleep = Callable[[float], Awaitable[None]]
 Responder = Callable[[str, list[tuple[str, str]], str], Respuesta]
 
-HISTORY_TURNS = 6
+HISTORY_TURNS = 12
 MAX_ATTEMPTS = 3
 RETENTION_DAYS = 365
 MAX_TURNS_PER_SENDER = 200
@@ -113,7 +124,7 @@ def create_app(
     if responder is None:
         from wabot.rag_responder import build_responder
 
-        responder = build_responder(load_tenant().contacto_phone, orders)
+        responder = build_responder(load_tenant().contacto_phone, orders, estados=store)
     if stock is None:
         from wabot.stock import build_stock
 
@@ -210,6 +221,32 @@ def create_app(
             return
         log.info("admin handled message_id=%s sender=%s", message_id, anon(sender_id))
 
+    async def handle_adjust(message_id: str, sender_id: str, order_id: int) -> bool:
+        pedido = orders.get(order_id)
+        if pedido is None or pedido.wa_id != sender_id or not pedido.items:
+            return False
+        if not store.claim(message_id):
+            log.info("duplicate message_id=%s", message_id)
+            return True
+        body = adjust_message(pedido)
+        try:
+            await sender(sender_id, body)
+        except Exception:
+            store.release(message_id)
+            log.exception("adjust reply failed message_id=%s", message_id)
+            return True
+        store.complete(message_id, sender_id, client_button_text(f"ajustar:{order_id}") or "", body)
+        log.info("adjust handled message_id=%s sender=%s", message_id, anon(sender_id))
+        return True
+
+    async def adjust_or_agent(tap, order_id: int) -> None:
+        if await handle_adjust(tap.message_id, tap.sender, order_id):
+            return
+        text = client_button_text(f"ajustar:{order_id}")
+        synthetic = InboundText(tap.message_id, tap.sender, text, tap.timestamp)
+        store.enqueue(synthetic.message_id, synthetic.sender, synthetic.text)
+        await handle(synthetic)
+
     async def send_images(to: str, medios: tuple[Imagen, ...]) -> None:
         for imagen in medios:
             try:
@@ -231,9 +268,13 @@ def create_app(
     async def lifespan(_: FastAPI):
         task = asyncio.create_task(recover())
         sweeper = asyncio.create_task(run_sweeper(orders, notifier, clock, sweep_interval))
+        pruner = asyncio.create_task(run_pruner(store, RETENTION_DAYS, MAX_TURNS_PER_SENDER))
+        orders_pruner = asyncio.create_task(run_pruner(orders, RETENTION_DAYS, MAX_TURNS_PER_SENDER))
         yield
         sweeper.cancel()
-        await asyncio.gather(task, sweeper, return_exceptions=True)
+        pruner.cancel()
+        orders_pruner.cancel()
+        await asyncio.gather(task, sweeper, pruner, orders_pruner, return_exceptions=True)
 
     app = FastAPI(lifespan=lifespan)
 
@@ -315,6 +356,10 @@ def create_app(
             log.info("inbound type=button message_id=%s sender=%s", tap.message_id, anon(tap.sender))
             store.touch_inbound(tap.sender, clock() if tap.timestamp is None else tap.timestamp)
             if tap.sender not in settings.admin_phone_numbers:
+                action, _, order_id = tap.button_id.partition(":")
+                if action == "ajustar" and order_id.isdigit():
+                    background.add_task(adjust_or_agent, tap, int(order_id))
+                    continue
                 text = client_button_text(tap.button_id)
                 if text is None:
                     log.warning("ignored non-admin button message_id=%s sender=%s", tap.message_id, anon(tap.sender))

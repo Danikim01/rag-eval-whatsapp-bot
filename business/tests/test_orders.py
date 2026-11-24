@@ -137,3 +137,43 @@ def test_migra_base_existente_sin_columna(tmp_path):
     conn.close()
     pedido = OrderStore(path).crear_borrador("111", items(), 6000, ahora=100)
     assert OrderStore(path).get(pedido.id) == pedido
+
+
+DAY = 86400
+
+
+def _pedido_en_estado(store, wa_id, estado, creado_en):
+    pedido = store.crear_borrador(wa_id, items(), 6000, ahora=creado_en)
+    if estado == "cancelado":
+        store.cancelar(pedido.id)
+        return pedido
+    if estado == "borrador":
+        return pedido
+    store.confirmar(pedido.id, ahora=creado_en)
+    if estado == "aprobado":
+        store.aprobar(pedido.id)
+    elif estado == "rechazado":
+        store.rechazar(pedido.id)
+    elif estado == "vencido":
+        store.vencer(pedido.id)
+    return pedido
+
+
+@pytest.mark.parametrize("estado", ["aprobado", "rechazado", "vencido", "cancelado"])
+def test_prune_borra_pedidos_terminales_viejos(store, estado):
+    viejo = _pedido_en_estado(store, "111", estado, creado_en=0)
+    store.prune(retention_days=30, ahora=40 * DAY)
+    assert store.get(viejo.id) is None
+
+
+@pytest.mark.parametrize("estado", ["borrador", "pendiente"])
+def test_prune_conserva_pedidos_abiertos_aunque_sean_viejos(store, estado):
+    abierto = _pedido_en_estado(store, "111", estado, creado_en=0)
+    store.prune(retention_days=30, ahora=400 * DAY)
+    assert store.get(abierto.id) is not None
+
+
+def test_prune_conserva_pedidos_terminales_recientes(store):
+    reciente = _pedido_en_estado(store, "111", "aprobado", creado_en=35 * DAY)
+    store.prune(retention_days=30, ahora=40 * DAY)
+    assert store.get(reciente.id) is not None

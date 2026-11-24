@@ -13,10 +13,13 @@ LIMIT_NOTICE = (
 )
 SKIPPED_RESULT = "Error: se alcanzó el límite de llamadas del turno, esta llamada no se ejecutó."
 FALLBACK_TEXT = "No pude completar la consulta. Te derivo con una persona del equipo."
+MAX_TOOL_RESULT_CHARS = 4000
+TRUNCATION_MARKER = "\n[resultado truncado]"
 
 
 _XML_CALL = re.compile(r"^\s*<\s*([A-Za-z_][\w]*)((?:\s+[\w]+\s*=\s*(?:\"[^\"]*\"|'[^']*'))*)\s*/?\s*>\s*(?:</\s*\1\s*>)?\s*$")
 _XML_ATTR = re.compile(r"([\w]+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
+_BARE_CALL = re.compile(r"^\s*`?\s*([A-Za-z_]\w*)\s*(?:\(\s*\))?\s*`?\s*$")
 _JSON_CALL = re.compile(r"^\s*<tool_call>\s*(\{.*\})\s*</tool_call>\s*$", re.DOTALL)
 
 
@@ -38,6 +41,10 @@ def _leaked_call(text: str, names: dict[str, str]) -> tuple[str, dict[str, Any]]
         if name is None or not isinstance(arguments, dict):
             return None
         return name, arguments
+    bare_match = _BARE_CALL.match(text)
+    if bare_match:
+        name = names.get(bare_match.group(1).lower())
+        return (name, {}) if name is not None else None
     xml_match = _XML_CALL.match(text)
     if not xml_match:
         return None
@@ -62,9 +69,12 @@ def _execute(tools_by_name: dict[str, Tool], name: str, arguments: dict[str, Any
         available = ", ".join(sorted(tools_by_name)) or "ninguna"
         return f"Error: la herramienta {name} no existe. Herramientas disponibles: {available}."
     try:
-        return tool.run(arguments)
+        output = tool.run(arguments)
     except Exception as exc:
         return f"Error al ejecutar {name}: {exc}"
+    if len(output) > MAX_TOOL_RESULT_CHARS:
+        return output[:MAX_TOOL_RESULT_CHARS] + TRUNCATION_MARKER
+    return output
 
 
 def run_turn(

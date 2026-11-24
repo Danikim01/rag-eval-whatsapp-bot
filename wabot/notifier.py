@@ -82,12 +82,17 @@ class Notifier:
                         f"¡Buenas noticias! Confirmamos tu pedido N° {pedido.id}.\n\nDetalle: {detail}\n\n"
                         f"Total: ${total}\n\nEn breve te escribimos por acá para coordinar el pago y el envío. ¡Gracias por tu compra!"
                     )
+                    await self._sender.text(pedido.wa_id, body)
                 else:
                     body = (
                         f"Te escribimos por tu pedido N° {pedido.id}: lamentablemente no pudimos confirmarlo.\n\nMotivo: {reason}\n\n"
                         "Si querés, lo ajustamos juntos o te comunico con una persona del local."
                     )
-                await self._sender.text(pedido.wa_id, body)
+                    await self._sender.buttons(
+                        pedido.wa_id,
+                        body,
+                        [(f"ajustar:{pedido.id}", "Ajustar el pedido"), (f"derivar:{pedido.id}", "Hablar con el local")],
+                    )
             elif aprobado:
                 await self._sender.template(
                     pedido.wa_id, "pedido_aprobado", [str(pedido.id), detail, total], []

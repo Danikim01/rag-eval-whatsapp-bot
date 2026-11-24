@@ -249,6 +249,26 @@ def test_is_stock_question():
     assert not es_consulta_stock("Cuanto sale la remera basica?", f)
 
 
+def test_pregunta_de_medidas_tela_o_detalle_no_es_de_stock():
+    from business.agent.tools_stock import es_consulta_stock
+
+    f = FakeFuente([variante("Remera basica", "negro", "M", 14)])
+    assert not es_consulta_stock("De que tela es la remera basica y que detalles tiene?", f)
+    assert not es_consulta_stock("Que medidas tiene la remera basica?", f)
+    assert not es_consulta_stock("Cuanto mide de cintura la remera basica?", f)
+    assert not es_consulta_stock("Cuantos cm de largo tiene la remera basica?", f)
+    assert es_consulta_stock("Tenés remera básica?", f)
+
+
+def test_pedido_de_fotos_no_es_de_stock():
+    from business.agent.tools_stock import es_consulta_stock
+
+    f = FakeFuente([variante("Remera basica", "negro", "M", 14)])
+    assert not es_consulta_stock("Tenes fotos de la remera basica?", f)
+    assert not es_consulta_stock("Hay foto de la remera basica?", f)
+    assert not es_consulta_stock("Me mandas imagenes de la remera basica?", f)
+
+
 def test_modelo_inexistente_no_empuja_a_derivar():
     out = tool([variante("Remera basica", "negro", "M", 14)]).run({"modelo": "pantalon recto"})
     assert "derivar" not in out.lower()
@@ -265,3 +285,24 @@ def test_talle_numerico_se_resuelve_en_cualquier_formato(pedido):
     t = tool([variante("Blazer clasico", "beige", "T1", 5), variante("Blazer clasico", "beige", "T2", 5)])
     out = t.run({"modelo": "Blazer clasico", "color": "beige", "talle": pedido, "cantidad": 3})
     assert "Sí, hay stock para 3 unidades de Blazer clasico beige talle 1." in out
+
+
+def test_surtido_when_total_reaches_quantity_but_no_single_size():
+    t = tool([variante("Pantalon chupin", "Marino", "T1", 10), variante("Pantalon chupin", "Marino", "T2", 10)])
+    out = t.run({"modelo": "Pantalon chupin", "cantidad": 15})
+    assert "surtido" in out and "20" in out
+
+
+@pytest.mark.parametrize("color", ["todos", "todas", "cualquiera", "todos los colores"])
+def test_color_todos_cuenta_como_sin_color(color):
+    t = tool([variante("Pollera tubo bengalina", "Marino", "T2", 5), variante("Pollera tubo bengalina", "Marino", "T4", 3)])
+    out = texto(t.run({"modelo": "Pollera tubo bengalina", "color": color}))
+    assert "no viene en color" not in out
+    assert "T2: 5" in out
+
+
+def test_color_pedido_inexistente_lista_colores_en_minuscula():
+    t = tool([variante("Pollera tubo bengalina", "Marino", "T2", 5)])
+    out = texto(t.run({"modelo": "Pollera tubo bengalina", "color": "rojo"}))
+    assert "no viene en color rojo" in out
+    assert "marino" in out and "Marino" not in out

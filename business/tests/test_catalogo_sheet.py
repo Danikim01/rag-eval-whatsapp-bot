@@ -226,13 +226,13 @@ def _csv_polleras() -> str:
 def test_ac1_color_en_medio_del_nombre_encuentra_el_modelo():
     cat, _, _ = build(_csv_polleras())
     encontradas = cat.buscar_variantes("pollera negra engomado")
-    assert [(v.modelo, v.color) for v in encontradas] == [("Pollera mini engomado", "Negro")]
+    assert [(v.modelo, v.color) for v in encontradas] == [("Pollera mini engomado", "negro")]
 
 
 def test_ac1_color_al_final_filtra_por_color():
     cat, _, _ = build(_csv_polleras())
     encontradas = cat.buscar_variantes("pollera mini engomado negro")
-    assert [(v.modelo, v.color) for v in encontradas] == [("Pollera mini engomado", "Negro")]
+    assert [(v.modelo, v.color) for v in encontradas] == [("Pollera mini engomado", "negro")]
 
 
 def test_ac1_color_inexistente_en_el_modelo_devuelve_vacio():
@@ -247,5 +247,12 @@ def test_ac1_sin_color_en_la_consulta_no_filtra():
 
 def test_ac2_parametro_color_compara_por_raiz():
     cat, _, _ = build(_csv_polleras())
-    assert [v.color for v in cat.buscar_variantes("pollera mini engomado", color="negra")] == ["Negro"]
-    assert [v.color for v in cat.buscar_variantes("pollera mini engomado", color="Beiges")] == ["Beige"]
+    assert [v.color for v in cat.buscar_variantes("pollera mini engomado", color="negra")] == ["negro"]
+    assert [v.color for v in cat.buscar_variantes("pollera mini engomado", color="Beiges")] == ["beige"]
+
+
+def test_colores_se_normalizan_a_minuscula():
+    texto = HEADER + "Remera,Bordó Intenso,M,3,1000,Remeras,desc,\nRemera,NEGRO,M,2,1000,Remeras,desc,\n"
+    cat, _, _ = build(texto)
+    colores = {v.color for v in cat.buscar_variantes("remera")}
+    assert colores == {"bordó intenso", "negro"}

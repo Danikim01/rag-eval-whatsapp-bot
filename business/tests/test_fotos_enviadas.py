@@ -136,3 +136,28 @@ def test_desde_env_invalida_usa_el_default(monkeypatch):
 
 def test_limite_expone_el_maximo():
     assert FotosEnviadas(max_fotos=9).limite == 9
+
+
+def test_purga_libera_nombres_y_envios_de_conversaciones_vencidas():
+    reloj = Reloj()
+    enviadas = FotosEnviadas(ttl=100, clock=reloj)
+    for i in range(50):
+        enviadas.registrar(f"c{i}", "Blazer", "Beige", [A])
+    reloj.now = 101
+    enviadas.tamano()
+    assert enviadas._nombres == {}
+    assert enviadas._envios == {}
+    assert enviadas._enviadas == {}
+
+
+def test_purga_conserva_lo_vigente():
+    reloj = Reloj()
+    enviadas = FotosEnviadas(ttl=100, clock=reloj)
+    enviadas.registrar("viejo", "Blazer", "Beige", [A])
+    reloj.now = 60
+    enviadas.registrar("nuevo", "Chupin", "Negro", [B])
+    reloj.now = 120
+    enviadas.tamano()
+    assert enviadas.modelos("nuevo") == ["Chupin"]
+    assert enviadas.modelos("viejo") == []
+    assert list(enviadas._envios) == ["nuevo"]

@@ -104,3 +104,13 @@ def test_derivar_rejected_call_does_not_consume_cooldown():
     tool = _derivar(clock)
     tool.run({"motivo": ""})
     assert tool.run({"motivo": "reclamo"}) == HANDOFF_SIGNAL
+
+
+def test_derivar_libera_conversaciones_con_cooldown_vencido():
+    store: dict[str, float] = {}
+    clock = FakeClock(0.0)
+    for i in range(20):
+        _derivar(clock, store, f"c{i}").run({"motivo": "x"})
+    clock.now = HANDOFF_COOLDOWN_SECONDS + 1
+    _derivar(clock, store, "nueva").run({"motivo": "x"})
+    assert list(store) == ["nueva"]

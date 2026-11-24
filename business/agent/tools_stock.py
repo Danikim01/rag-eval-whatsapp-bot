@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 from business.agent.tools import Tool
 from business.agent.tools_catalog import MAX_UNITS
+from business.estado import EstadoCollector
 from business.catalogo.fuente import FuenteCatalogo, Variante
 from business.catalogo.sheet import normalizar
 
@@ -11,6 +12,8 @@ CLIENT_MARK = "[RESPUESTA_AL_CLIENTE] "
 STOCK_DOWN_NOTICE = CLIENT_MARK + "Ahora no puedo consultar el stock. Probá de nuevo en unos minutos."
 STOCK_ASK_ALL = "Para chequear el stock necesito que me digas modelo, color, talle y cantidad. ¿Me los pasás?"
 _STOCK_WORDS = {"tenes", "tienen", "tiene", "hay", "stock", "disponible", "disponibles", "disponibilidad", "queda", "quedan"}
+
+_FICHA_WORDS = {"tela", "telas", "medida", "medidas", "mide", "miden", "cm", "centimetros", "largo", "cintura", "cadera", "detalle", "detalles", "composicion", "material", "foto", "fotos", "imagen", "imagenes", "ver"}
 
 
 def _palabras(texto: str) -> list[str]:
@@ -33,6 +36,8 @@ def es_consulta_stock(pregunta: str, fuente: FuenteCatalogo) -> bool:
         return False
     if {"stock", "disponible", "disponibles", "disponibilidad"}.intersection(palabras):
         return True
+    if _FICHA_WORDS.intersection(palabras):
+        return False
     if {"precio", "cuanto", "sale", "cuesta", "envio", "envios"}.intersection(palabras):
         return False
     for palabra in palabras:
@@ -44,6 +49,9 @@ def es_consulta_stock(pregunta: str, fuente: FuenteCatalogo) -> bool:
         except Exception:
             return True
     return False
+
+
+TODOS_LOS_COLORES = {"todos", "todas", "todo", "cualquiera", "cualquier color", "todos los colores", "todas los colores"}
 
 
 class ConsultarStockArgs(BaseModel):
@@ -140,7 +148,9 @@ def buscar_modelo(fuente: FuenteCatalogo, texto: str) -> tuple[list[Variante], l
     return [], [], talle
 
 
-def build_consultar_stock(fuente: FuenteCatalogo, pregunta: str = "") -> Tool:
+def build_consultar_stock(
+    fuente: FuenteCatalogo, pregunta: str = "", estado: EstadoCollector | None = None
+) -> Tool:
     def consultar_stock(args: ConsultarStockArgs) -> str:
         """Informa el stock de un modelo. Sin talle devuelve el stock de cada talle (con la cantidad, solo los talles que alcanzan). Con talle y cantidad dice si alcanza. Si falta el color y hay varios lo pide. El color es solo un color (negro, marino, beige), nunca la tela (bengalina, engomado). Args: modelo (solo el nombre, sin color ni talle), color (opcional), talle (opcional), cantidad (siempre que el cliente haya dicho un numero de unidades). No la uses para comprar: si el cliente quiere llevar prendas, usa armar_borrador_pedido."""
         try:
@@ -164,11 +174,12 @@ def build_consultar_stock(fuente: FuenteCatalogo, pregunta: str = "") -> Tool:
         modelo = modelos[0]
 
         colores = _opciones([v.color for v in variantes])
-        color = sin_tela(args.color, variantes, "color")
+        pedido = None if args.color is not None and normalizar(args.color) in TODOS_LOS_COLORES else args.color
+        color = sin_tela(pedido, variantes, "color")
         if colores and color is not None:
             variantes = _filtrar(variantes, "color", color)
             if not variantes:
-                return CLIENT_MARK + f"{modelo} no viene en color {color}. Los colores disponibles son: {', '.join(colores)}. ¿Cuál querés?"
+                return CLIENT_MARK + f"{modelo} no viene en color {color}. Los colores disponibles son: {', '.join(c.lower() for c in colores)}. ¿Cuál querés?"
         talle = args.talle
         talles = _opciones([v.talle for v in variantes])
         if talles and talle is not None:
@@ -177,9 +188,11 @@ def build_consultar_stock(fuente: FuenteCatalogo, pregunta: str = "") -> Tool:
                 return CLIENT_MARK + f"{modelo} no viene en talle {talle}. Los talles disponibles son: {', '.join(talles)}. ¿Cuál querés?"
 
         if len(colores) > 1 and color is None:
-            return CLIENT_MARK + f"Para chequear el stock de {modelo} necesito que me digas el color (opciones: {', '.join(colores)}). ¿Cuál querés?"
+            return CLIENT_MARK + f"Para chequear el stock de {modelo} necesito que me digas el color (opciones: {', '.join(c.lower() for c in colores)}). ¿Cuál querés?"
 
         talle_real = variantes[0].talle if talle is not None else None
+        if estado is not None:
+            estado.reportar(modelo=modelo, color=color, talle=talle_real, cantidad=args.cantidad)
         detalle = " ".join(p for p in (modelo, color or "", etiqueta_talle(talle_real) if talle_real else "") if p)
         if len(talles) > 1 and talle is None:
             por_talle = _stock_por_talle(variantes)
@@ -191,7 +204,10 @@ def build_consultar_stock(fuente: FuenteCatalogo, pregunta: str = "") -> Tool:
                 listado = ", ".join(f"{t} ({n})" for t, n in alcanzan.items())
                 return CLIENT_MARK + f"Talles de {detalle} con stock para {args.cantidad} unidades o más: {listado}."
             listado = ", ".join(f"{t}: {n}" for t, n in por_talle.items())
-            return CLIENT_MARK + f"Ningún talle de {detalle} llega a {args.cantidad} unidades. Stock por talle: {listado}."
+            total_talles = sum(por_talle.values())
+            if total_talles >= args.cantidad:
+                return CLIENT_MARK + f"Ningún talle de {detalle} llega solo a {args.cantidad} unidades, pero sumando todos los talles hay {total_talles} (por talle: {listado}). Se puede llevar surtido, decime cuántas de cada talle."
+            return CLIENT_MARK + f"Ningún talle de {detalle} llega a {args.cantidad} unidades y entre todos los talles hay {total_talles}. Stock por talle: {listado}."
 
         if args.cantidad is None:
             unidades = sum(v.unidades for v in variantes)

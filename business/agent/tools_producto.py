@@ -5,12 +5,12 @@ from typing import Protocol
 from business.agent.fotos_enviadas import FotosEnviadas
 from business.agent.media import MediaCollector
 from business.agent.tools import Tool
-from business.agent.tools_stock import _opciones
+from business.agent.tools_stock import TODOS_LOS_COLORES, _mencionada, _opciones, _palabras
 from business.catalogo.fuente import FuenteCatalogo, Variante
 from business.catalogo.sheet import normalizar, raiz_color
+from business.estado import EstadoCollector
 from business.respuesta import Imagen
 
-TODOS_LOS_COLORES = {"todos", "todas", "todo", "cualquiera", "cualquier color", "todos los colores", "todas los colores"}
 PRODUCTO_DOWN_NOTICE = "Ahora no puedo consultar el catalogo. Pedile al cliente que pruebe de nuevo en unos minutos."
 
 
@@ -46,7 +46,19 @@ def build_mostrar_producto(
     fotos: FotosPorColor | None = None,
     enviadas: FotosEnviadas | None = None,
     conversacion: str = "default",
+    pregunta: str = "",
+    estado: EstadoCollector | None = None,
 ) -> Tool:
+    dichos = set(_palabras(pregunta))
+    raices = {raiz_color(p) for p in dichos}
+
+    def _color_dicho(item: ProductoItem) -> ProductoItem:
+        if not pregunta or item.color is None or normalizar(item.color) in TODOS_LOS_COLORES:
+            return item
+        if any(_mencionada(p, dichos) or raiz_color(p) in raices for p in _palabras(item.color)):
+            return item
+        return ProductoItem(modelo=item.modelo, color=None)
+
     def _unir_color_al_modelo(item: ProductoItem) -> ProductoItem:
         if item.color is None or normalizar(item.color) in TODOS_LOS_COLORES:
             return item
@@ -59,7 +71,8 @@ def build_mostrar_producto(
         palabras = item.modelo.split()
         for k in range(len(palabras) - 1, 0, -1):
             hermano = f"{' '.join(palabras[:k])} {item.color}"
-            if fuente.buscar_variantes(hermano):
+            encontrados = fuente.buscar_variantes(hermano)
+            if encontrados and (not base or len(_opciones([v.modelo for v in encontrados])) == 1):
                 return ProductoItem(modelo=hermano, color=None)
         return item
 
@@ -89,6 +102,8 @@ def build_mostrar_producto(
             return f"Las fotos de {etiqueta} no se pudieron enviar en este mensaje (tope de fotos)."
         if enviadas:
             enviadas.registrar(conversacion, modelo, color, aceptadas)
+        if estado is not None:
+            estado.reportar(modelo=modelo, color=color)
         nota = " Son fotos de referencia, no de ese color exacto: aclaraselo al cliente." if es_ref else ""
         return f"Se envian {len(aceptadas)} fotos de {etiqueta} con su precio.{nota} No escribas URLs ni epigrafes."
 
@@ -182,7 +197,7 @@ def build_mostrar_producto(
     def mostrar_producto(args: MostrarProductoArgs) -> str:
         """Envia al cliente la foto de una o mas prendas. Usala cuando el cliente pida fotos. Pasa todas las prendas pedidas en una sola llamada. Args: items (lista de 1 a 3 con modelo y color opcional). El codigo agrega epigrafe con precio, no escribas URLs."""
         try:
-            items = _color_compartido([_unir_color_al_modelo(i) for i in args.items])
+            items = _color_compartido([_unir_color_al_modelo(_color_dicho(i)) for i in args.items])
             partes = [procesar(item) for item in items]
         except Exception:
             return PRODUCTO_DOWN_NOTICE

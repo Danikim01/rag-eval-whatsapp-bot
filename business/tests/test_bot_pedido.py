@@ -127,10 +127,28 @@ def test_armar_borrador_por_el_agente_termina_con_resumen_marcado(orders):
     "reservame 2 blazers",
     "apartame una campera",
     "lo retiro mañana",
+    "Sepárame una campera",
 ])
-def test_separar_reservar_apartar_retirar_siguen_redirigiendo(orders, texto):
-    out = responder(texto, orders, gen=explode)
+def test_separar_reservar_apartar_retirar_redirigen_sin_store_de_pedidos(texto):
+    out = reply_completo(
+        texto, [], OWNER, FakeRetriever(), explode,
+        provider=ScriptedProvider([]), catalogo=FakeFuente([]),
+        conversation_id=WA, handoff_store={},
+    ).texto
     assert OWNER in out and "modelos u horarios" in out
+
+
+@pytest.mark.parametrize("texto", [
+    "Separame uno por talle y color",
+    "Sepárame 3 pantalones chupin",
+    "Me separás 3 pantalones chupin",
+    "reservame 2 blazers",
+])
+def test_separar_con_store_de_pedidos_va_al_agente(orders, texto):
+    provider = ScriptedProvider([AssistantMessage(text="respuesta agente")])
+    out = responder(texto, orders, provider=provider)
+    assert out == "respuesta agente"
+    assert len(provider.calls) == 1
 
 
 @pytest.mark.parametrize("texto", ["quiero comprar 6 remeras", "quiero hacer un pedido", "necesito 12 buzos"])
@@ -167,3 +185,22 @@ def test_borrador_inventado_reintenta_y_arma_el_borrador_real(orders):
     assert orders.borrador_abierto(WA) is not None
     assert len(provider.calls) == 3
     assert "inventado" in provider.calls[1][0][-1]["content"]
+
+
+@pytest.mark.parametrize("texto", [
+    "de la pollera mini bengalina, separame uno por talle y color",
+    "reservame 3 remeras",
+    "apartame una campera",
+])
+def test_frase_de_compra_con_triage_handoff_llega_al_agente(orders, texto):
+    provider = ScriptedProvider([AssistantMessage(text="respuesta agente")])
+    out = responder(texto, orders, provider=provider, gen=lambda prompt: "handoff")
+    assert out == "respuesta agente"
+    assert len(provider.calls) == 1
+
+
+def test_handoff_real_sigue_derivando_con_pedidos_activos(orders):
+    provider = ScriptedProvider([])
+    out = responder("quiero hablar con una persona", orders, provider=provider, gen=lambda prompt: "handoff")
+    assert "wa.me" in out
+    assert provider.calls == []

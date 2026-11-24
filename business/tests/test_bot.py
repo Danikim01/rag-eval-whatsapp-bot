@@ -68,8 +68,8 @@ class ScriptedProvider:
         return self.script.pop(0)
 
 
-def call(name, **arguments):
-    return AssistantMessage(text="", tool_calls=[ToolCall(id=f"c-{name}", name=name, arguments=arguments)])
+def call(name, call_id=None, **arguments):
+    return AssistantMessage(text="", tool_calls=[ToolCall(id=call_id or f"c-{name}", name=name, arguments=arguments)])
 
 
 def test_answer_branch_runs_tool_loop():
@@ -260,10 +260,26 @@ def test_stock_question_without_tool_call_asks_for_everything():
     from business.agent.tools_stock import STOCK_ASK_ALL
 
     cat = FakeCatalogo([_variante("Remera", "Rojo", "M")])
-    provider = ScriptedProvider([AssistantMessage(text="Sí, tenemos remera. ¿Querés el precio?")])
+    provider = ScriptedProvider([
+        AssistantMessage(text="Sí, tenemos remera. ¿Querés el precio?"),
+        AssistantMessage(text="Sí, tenemos remera."),
+    ])
     out = reply("tenes remeras?", [], OWNER, FakeRetriever(), make_generate("answer"),
                 provider=provider, conversation_id="s8", handoff_store={}, catalogo=cat)
     assert out == STOCK_ASK_ALL
+
+
+def test_stock_question_without_tool_call_retries_and_uses_the_tool():
+    cat = FakeCatalogo([_variante("Remera", "Rojo", "M", unidades=5)])
+    provider = ScriptedProvider([
+        AssistantMessage(text="Sí, tenemos."),
+        call("consultar_stock", modelo="remera", color="rojo", talle="M", cantidad=2),
+        AssistantMessage(text="x"),
+    ])
+    out = reply("tenes remera roja talle M y pantalon negro talle 4?", [], OWNER, FakeRetriever(), make_generate("answer"),
+                provider=provider, conversation_id="s8b", handoff_store={}, catalogo=cat)
+    assert "Remera" in out
+    assert "necesito que me digas" not in out
 
 
 def test_non_stock_question_keeps_model_text_with_catalogo():
@@ -545,3 +561,38 @@ def test_listado_inventado_persistente_no_llega_al_cliente():
     resp = reply_completo("mostrame el catalogo de campera", [], OWNER, FakeRetriever(), make_generate("answer"),
                           provider=provider, conversation_id="l6", handoff_store={}, catalogo=cat)
     assert "engomado" not in resp.texto
+
+
+def test_multi_item_stock_answers_every_item():
+    cat = FakeCatalogo([_variante("Remera", "Rojo", "T1", unidades=50), _variante("Remera", "Rojo", "T6", unidades=50)])
+    provider = ScriptedProvider([
+        call("consultar_stock", "c-t1", modelo="remera", talle="T1", cantidad=2),
+        call("consultar_stock", "c-t6", modelo="remera", talle="T6", cantidad=1),
+        AssistantMessage(text="x"),
+    ])
+    out = reply("2 de talle 1 y 1 de talle 6 de remera", [], OWNER, FakeRetriever(), make_generate("answer"),
+                provider=provider, conversation_id="s8", handoff_store={}, catalogo=cat)
+    assert "2 unidades" in out and "1 unidades" in out
+
+
+class _HojaMedidas:
+    def talles_de(self, modelo_id):
+        return ["T1"]
+
+    def ficha(self, modelo_id, talle):
+        return None
+
+
+def test_consultar_medidas_se_registra_solo_con_catalogo_y_medidas():
+    from business.bot import reply as reply_raw
+
+    cat = FakeCatalogo([_variante_foto("Remera", "Rojo")])
+    con = ScriptedProvider([AssistantMessage(text="a")])
+    reply_raw("hola", [], OWNER, FakeRetriever(), make_generate("answer"), provider=con,
+              conversation_id="m1", handoff_store={}, catalogo=cat, medidas=_HojaMedidas())
+    sin = ScriptedProvider([AssistantMessage(text="a")])
+    reply_raw("hola", [], OWNER, FakeRetriever(), make_generate("answer"), provider=sin,
+              conversation_id="m2", handoff_store={}, catalogo=cat)
+    assert "consultar_medidas" in con.calls[0][1]
+    assert "consultar_medidas" not in sin.calls[0][1]
+    assert "consultar_medidas" in con.calls[0][0][0]["content"]

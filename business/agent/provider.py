@@ -15,6 +15,10 @@ from business.llm import (
 )
 
 
+OLLAMA_KEEP_ALIVE = "30m"
+OLLAMA_NUM_CTX = 8192
+
+
 @dataclass(frozen=True)
 class ToolCall:
     id: str
@@ -36,6 +40,8 @@ class OllamaToolProvider:
     def __init__(self, env: Mapping[str, str], client: httpx.Client | None = None) -> None:
         self._model = env.get("LLM_MODEL") or OLLAMA_GENERATOR
         self._url = env.get("OLLAMA_URL") or OLLAMA_URL
+        self._keep_alive = env.get("OLLAMA_KEEP_ALIVE") or OLLAMA_KEEP_ALIVE
+        self._num_ctx = int(env.get("OLLAMA_NUM_CTX") or OLLAMA_NUM_CTX)
         self._client = client or httpx.Client()
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantMessage:
@@ -44,7 +50,8 @@ class OllamaToolProvider:
             "messages": [_ollama_message(m) for m in messages],
             "stream": False,
             "think": False,
-            "options": {"temperature": 0},
+            "keep_alive": self._keep_alive,
+            "options": {"temperature": 0, "num_ctx": self._num_ctx},
         }
         if tools:
             payload["tools"] = [

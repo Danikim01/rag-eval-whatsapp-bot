@@ -47,6 +47,8 @@ def build_derivar_a_humano(
         previous = last_handoff.get(conversation_id)
         if previous is not None and now - previous < HANDOFF_COOLDOWN_SECONDS:
             return HANDOFF_REPEAT_NOTICE
+        for otra in [c for c, t in last_handoff.items() if now - t >= HANDOFF_COOLDOWN_SECONDS]:
+            del last_handoff[otra]
         last_handoff[conversation_id] = now
         return HANDOFF_SIGNAL
 

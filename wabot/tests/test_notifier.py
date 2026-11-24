@@ -100,10 +100,12 @@ def test_client_rejected_outside_window_is_template_with_reason():
     assert payloads == ["ajustar:12", "derivar:12"]
 
 
-def test_client_rejected_in_window_is_text_with_reason():
+def test_client_rejected_in_window_has_adjust_and_handoff_buttons():
     sender = FakeSender()
     asyncio.run(notifier(sender, None, NOW - 5).notify_client(pedido(), False, "sin stock", "Ana"))
-    assert "sin stock" in sender.calls[0][2]
+    kind, to, body, buttons = sender.calls[0]
+    assert kind == "buttons" and to == "5491100000000" and "sin stock" in body
+    assert buttons == [("ajustar:12", "Ajustar el pedido"), ("derivar:12", "Hablar con el local")]
 
 
 def test_client_send_failure_returns_false():

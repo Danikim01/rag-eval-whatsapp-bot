@@ -56,7 +56,7 @@ def _parse_fila(fila: dict[str, str | None]) -> Variante | None:
         return Variante(
             modelo_id=(fila.get("modelo_id") or "").strip(),
             modelo=(fila.get("modelo") or "").strip(),
-            color=(fila.get("color") or "").strip(),
+            color=(fila.get("color") or "").strip().lower(),
             talle=(fila.get("talle") or "").strip(),
             unidades=int((fila.get("unidades") or "").strip()),
             precio=int((fila.get("precio") or "").strip()),

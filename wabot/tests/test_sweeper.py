@@ -169,3 +169,55 @@ def test_reason_wait_timeout_rejects_with_default_reason(tmp_path):
     asyncio.run(sweep(orders, notifier, clock))
     assert orders.get(p.id).estado == "rechazado"
     assert any("stock disponible" in str(c) for c in sender.calls if c[1] == CLIENT)
+
+
+def test_run_pruner_poda_en_cada_ciclo():
+    from wabot.sweeper import run_pruner
+
+    class Store:
+        def __init__(self):
+            self.calls = 0
+
+        def prune(self, retention_days, max_turns_per_sender):
+            self.calls += 1
+
+    store = Store()
+    ciclos = []
+
+    async def sleep(_):
+        ciclos.append(1)
+        if len(ciclos) == 3:
+            raise asyncio.CancelledError
+
+    try:
+        asyncio.run(run_pruner(store, 365, 200, 3600.0, sleep))
+    except asyncio.CancelledError:
+        pass
+    assert store.calls == 3
+
+
+def test_run_pruner_sobrevive_a_un_error():
+    from wabot.sweeper import run_pruner
+
+    class Store:
+        def __init__(self):
+            self.calls = 0
+
+        def prune(self, retention_days, max_turns_per_sender):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("boom")
+
+    store = Store()
+    n = []
+
+    async def sleep(_):
+        n.append(1)
+        if len(n) == 2:
+            raise asyncio.CancelledError
+
+    try:
+        asyncio.run(run_pruner(store, 365, 200, 3600.0, sleep))
+    except asyncio.CancelledError:
+        pass
+    assert store.calls == 2
