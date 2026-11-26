@@ -130,6 +130,14 @@ class OrderStore:
             ).fetchone()
         return _pedido(row) if row else None
 
+    def ultimo_pedido_vivo(self, wa_id: str) -> Pedido | None:
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT {COLUMNS} FROM pedidos WHERE wa_id = ? AND estado IN ('pendiente', 'aprobado') ORDER BY id DESC LIMIT 1",
+                (wa_id,),
+            ).fetchone()
+        return _pedido(row) if row else None
+
     def _transition(self, name: str, pedido_id: int, extra: str = "", params: tuple = ()) -> bool:
         origen, destino = TRANSITIONS[name]
         with self._lock:

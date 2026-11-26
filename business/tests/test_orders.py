@@ -177,3 +177,13 @@ def test_prune_conserva_pedidos_terminales_recientes(store):
     reciente = _pedido_en_estado(store, "111", "aprobado", creado_en=35 * DAY)
     store.prune(retention_days=30, ahora=40 * DAY)
     assert store.get(reciente.id) is not None
+
+
+def test_ultimo_pedido_vivo_ignora_cancelados_y_borradores(store):
+    assert store.ultimo_pedido_vivo("w") is None
+    a = store.crear_borrador("w", items(), 10)
+    store.confirmar(a.id)
+    b = store.crear_borrador("w", items(), 10)
+    assert store.ultimo_pedido_vivo("w").id == a.id
+    store.cancelar(b.id)
+    assert store.ultimo_pedido_vivo("w").estado == "pendiente"
