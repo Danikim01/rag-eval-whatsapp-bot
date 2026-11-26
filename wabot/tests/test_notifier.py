@@ -110,3 +110,27 @@ def test_client_rejected_in_window_has_adjust_and_handoff_buttons():
 
 def test_client_send_failure_returns_false():
     assert asyncio.run(notifier(FakeSender(fail=True), None, None).notify_client(pedido(), True, "", "Ana")) is False
+
+
+def _it(modelo, color, talle, cantidad):
+    from wabot.orders import PedidoItem
+
+    return PedidoItem(modelo=modelo, color=color, talle=talle, cantidad=cantidad, precio=1000)
+
+
+def test_format_detail_multilinea_agrupa_curvas_por_modelo():
+    items = [_it("Pollera mini bengalina", "negro", f"T{n}", 2) for n in range(1, 7)]
+    items += [_it("Pollera tubo bengalina", "marino", f"T{n}", 1) for n in range(1, 7)]
+    out = format_detail(items, multilinea=True)
+    assert out == (
+        "• Pollera mini bengalina negro\n   T1 a T6, 2 de cada uno\n"
+        "• Pollera tubo bengalina marino\n   T1 a T6, 1 de cada uno\n"
+        "Unidades: 18"
+    )
+
+
+def test_format_detail_plano_agrupa_y_no_tiene_saltos_de_linea():
+    items = [_it("Pollera mini", "negro", "T1", 2), _it("Pollera mini", "negro", "T3", 1)]
+    out = format_detail(items)
+    assert out == "Pollera mini negro T1 x2, T3 x1"
+    assert "\n" not in out

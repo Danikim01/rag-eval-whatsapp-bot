@@ -1,5 +1,6 @@
 from collections.abc import Callable
 import logging
+import re
 from typing import Protocol
 
 from wabot.orders import Pedido, PedidoItem
@@ -21,8 +22,34 @@ def format_total(total: int) -> str:
     return f"{total:,}".replace(",", ".")
 
 
-def format_detail(items: list[PedidoItem]) -> str:
-    return "; ".join(" ".join(p for p in (i.modelo, i.color, i.talle) if p) + f" x{i.cantidad}" for i in items)
+def _num_talle(talle: str) -> int | None:
+    m = re.fullmatch(r"\s*(?:talle\s*)?t?\s*(\d+)\s*", talle, re.IGNORECASE)
+    return int(m.group(1)) if m else None
+
+
+def _talles_agrupados(items: list[PedidoItem]) -> str:
+    if len(items) == 1:
+        i = items[0]
+        return f"{i.talle} x{i.cantidad}".strip()
+    nums = [_num_talle(i.talle) for i in items]
+    mismas = len({i.cantidad for i in items}) == 1
+    if mismas and len(items) > 2 and None not in nums and nums == list(range(nums[0], nums[0] + len(nums))):
+        return f"T{nums[0]} a T{nums[-1]}, {items[0].cantidad} de cada uno"
+    return ", ".join(f"{i.talle} x{i.cantidad}" for i in items)
+
+
+def _grupos(items: list[PedidoItem]) -> list[tuple[str, list[PedidoItem]]]:
+    grupos: dict[str, list[PedidoItem]] = {}
+    for i in items:
+        grupos.setdefault(" ".join(p for p in (i.modelo, i.color) if p), []).append(i)
+    return list(grupos.items())
+
+
+def format_detail(items: list[PedidoItem], multilinea: bool = False) -> str:
+    if multilinea:
+        lineas = [f"• {nombre}\n   {_talles_agrupados(propios)}" for nombre, propios in _grupos(items)]
+        return "\n".join(lineas) + f"\nUnidades: {sum(i.cantidad for i in items)}"
+    return "; ".join(f"{nombre} {_talles_agrupados(propios)}" for nombre, propios in _grupos(items))
 
 
 class Notifier:
@@ -59,8 +86,8 @@ class Notifier:
         try:
             if self._in_window(self._owner):
                 body = (
-                    f"{'Recordatorio: pedido sin resolver' if recordatorio else 'Pedido nuevo para aprobar'}\n\nPedido N° {pedido.id}\nCliente: {client_label}\n"
-                    f"Detalle: {detail}\nTotal: ${total}\n\n"
+                    f"{'Recordatorio: pedido sin resolver' if recordatorio else 'Pedido nuevo para aprobar'}\n\nPedido N° {pedido.id}\nCliente: {client_label}\n\n"
+                    f"Detalle:\n{format_detail(pedido.items, multilinea=True)}\n\nTotal: ${total}\n\n"
                     f"También podés responder: aprobar {pedido.id} / rechazar {pedido.id} [motivo]"
                 )
                 await self._sender.buttons(
@@ -90,7 +117,7 @@ class Notifier:
             if self._in_window(pedido.wa_id):
                 if aprobado:
                     body = (
-                        f"¡Buenas noticias! Confirmamos tu pedido N° {pedido.id}.\n\nDetalle: {detail}\n\n"
+                        f"¡Buenas noticias! Confirmamos tu pedido N° {pedido.id}.\n\nDetalle:\n{format_detail(pedido.items, multilinea=True)}\n\n"
                         f"Total: ${total}\n\nEn breve te escribimos por acá para coordinar el pago y el envío. ¡Gracias por tu compra!"
                     )
                     await self._sender.text(pedido.wa_id, body)
