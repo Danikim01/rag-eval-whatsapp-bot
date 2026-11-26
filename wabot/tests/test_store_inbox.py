@@ -57,12 +57,87 @@ def test_record_failure_marks_dead_after_max_attempts(tmp_path):
     assert store.pending() == []
 
 
-def test_pending_marks_stale_messages_dead(tmp_path):
+def test_pending_marks_stale_messages_failed(tmp_path):
     store = make(tmp_path)
     store.enqueue("w1", "111", "hola")
     with sqlite3.connect(str(tmp_path / "i.db")) as raw:
-        raw.execute("UPDATE inbox SET created_at = datetime('now', '-25 hours')")
+        raw.execute("UPDATE mensajes SET created_at = datetime('now', '-25 hours')")
     assert store.pending(max_age_hours=24) == []
+    assert estado(tmp_path, "w1") == "fallido"
+
+
+def estado(tmp_path, message_id):
+    with sqlite3.connect(str(tmp_path / "i.db")) as raw:
+        row = raw.execute("SELECT estado FROM mensajes WHERE message_id = ?", (message_id,)).fetchone()
+    return row[0] if row else None
+
+
+def rows(tmp_path, message_id):
+    with sqlite3.connect(str(tmp_path / "i.db")) as raw:
+        return raw.execute("SELECT COUNT(*) FROM mensajes WHERE message_id = ?", (message_id,)).fetchone()[0]
+
+
+def test_enqueue_creates_recibido(tmp_path):
+    store = make(tmp_path)
+    store.enqueue("w1", "111", "hola")
+    assert estado(tmp_path, "w1") == "recibido"
+
+
+def test_complete_sets_procesado_and_stores_reply(tmp_path):
+    store = make(tmp_path)
+    store.enqueue("w1", "111", "hola")
+    store.complete("w1", "111", "hola", "buenas")
+    assert estado(tmp_path, "w1") == "procesado"
+    assert rows(tmp_path, "w1") == 1
+
+
+def test_failure_at_max_attempts_sets_fallido(tmp_path):
+    store = make(tmp_path)
+    store.enqueue("w1", "111", "hola")
+    store.record_failure("w1", max_attempts=2)
+    assert estado(tmp_path, "w1") == "recibido"
+    store.record_failure("w1", max_attempts=2)
+    assert estado(tmp_path, "w1") == "fallido"
+
+
+def test_repeated_wamid_keeps_single_row_and_does_not_reprocess(tmp_path):
+    store = make(tmp_path)
+    assert store.enqueue("w1", "111", "hola")
+    store.complete("w1", "111", "hola", "buenas")
+    assert not store.enqueue("w1", "111", "hola")
+    assert rows(tmp_path, "w1") == 1
+    assert store.pending() == []
+    assert estado(tmp_path, "w1") == "procesado"
+
+
+def test_release_deletes_row(tmp_path):
+    store = make(tmp_path)
+    store.enqueue("w1", "111", "hola")
+    store.release("w1")
+    assert rows(tmp_path, "w1") == 0
+
+
+def test_claim_is_exclusive_until_released(tmp_path):
+    store = make(tmp_path)
+    assert store.claim("u1")
+    assert not store.claim("u1")
+    store.release("u1")
+    assert store.claim("u1")
+
+
+def test_claim_is_not_pending_and_not_history(tmp_path):
+    store = make(tmp_path)
+    store.claim("u1")
+    assert store.pending() == []
+    assert store.recent("", 10) == []
+
+
+def test_complete_after_claim_fills_the_same_row(tmp_path):
+    store = make(tmp_path)
+    store.claim("u1")
+    store.complete("u1", "111", "ajuste", "listo")
+    assert rows(tmp_path, "u1") == 1
+    assert store.recent("111", 10) == [("user", "ajuste"), ("assistant", "listo")]
 
 
 def test_prune_deletes_old_rows_and_keeps_recent(tmp_path):
@@ -72,28 +147,44 @@ def test_prune_deletes_old_rows_and_keeps_recent(tmp_path):
     store.enqueue("new", "111", "z")
     store.complete("new", "111", "z", "w")
     with sqlite3.connect(str(tmp_path / "i.db")) as raw:
-        raw.execute("UPDATE turns SET created_at = datetime('now', '-400 days') WHERE text IN ('x','y')")
-        raw.execute("UPDATE inbox SET created_at = datetime('now', '-400 days') WHERE message_id = 'old'")
-    store.prune(retention_days=365, max_turns_per_sender=100)
+        raw.execute("UPDATE mensajes SET created_at = datetime('now', '-40 days') WHERE message_id = 'old'")
+    store.prune(retention_days=30, max_turns_per_sender=100)
     assert store.recent("111", 10) == [("user", "z"), ("assistant", "w")]
     assert not store.is_done("old")
     assert store.is_done("new")
 
 
-def test_prune_caps_turns_per_sender_keeping_newest(tmp_path):
+def test_prune_caps_messages_per_sender_keeping_newest(tmp_path):
     store = make(tmp_path)
     for i in range(10):
-        store.add_turn("111", "user", f"m{i}")
-    store.add_turn("222", "user", "other")
-    store.prune(retention_days=365, max_turns_per_sender=3)
-    assert store.recent("111", 10) == [("user", "m7"), ("user", "m8"), ("user", "m9")]
-    assert store.recent("222", 10) == [("user", "other")]
+        store.enqueue(f"w{i}", "111", f"m{i}")
+        store.complete(f"w{i}", "111", f"m{i}", f"r{i}")
+    store.enqueue("o1", "222", "other")
+    store.complete("o1", "222", "other", "ro")
+    store.prune(retention_days=30, max_turns_per_sender=3)
+    assert store.recent("111", 10) == [
+        ("user", "m7"),
+        ("assistant", "r7"),
+        ("user", "m8"),
+        ("assistant", "r8"),
+        ("user", "m9"),
+        ("assistant", "r9"),
+    ]
+    assert store.recent("222", 10) == [("user", "other"), ("assistant", "ro")]
 
 
-def test_prune_deletes_old_processed_message_claims(tmp_path):
+def test_prune_deletes_old_claims(tmp_path):
     store = make(tmp_path)
     store.claim("u1")
     with sqlite3.connect(str(tmp_path / "i.db")) as raw:
-        raw.execute("UPDATE processed_messages SET created_at = datetime('now', '-400 days')")
-    store.prune(retention_days=365, max_turns_per_sender=100)
+        raw.execute("UPDATE mensajes SET created_at = datetime('now', '-40 days')")
+    store.prune(retention_days=30, max_turns_per_sender=100)
     assert store.claim("u1")
+
+
+def test_prune_cap_keeps_recent_claims(tmp_path):
+    store = make(tmp_path)
+    for i in range(5):
+        store.claim(f"u{i}")
+    store.prune(retention_days=30, max_turns_per_sender=1)
+    assert not store.claim("u0")

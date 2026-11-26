@@ -1,5 +1,7 @@
 import json
 import re
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -82,6 +84,7 @@ def run_turn(
     tools: list[Tool],
     provider: ToolProvider,
     max_calls: int = MAX_CALLS,
+    on_tool: Callable[[str, str, str, float], None] | None = None,
 ) -> TurnResult:
     history = [dict(m) for m in messages]
     tools_by_name = {t.name: t for t in tools}
@@ -103,8 +106,14 @@ def run_turn(
             if made >= max_calls:
                 content = SKIPPED_RESULT
             else:
+                started = time.perf_counter()
                 content = _execute(tools_by_name, tc.name, tc.arguments)
                 made += 1
+                if on_tool is not None:
+                    try:
+                        on_tool(tc.name, json.dumps(tc.arguments, ensure_ascii=False, default=str), content, time.perf_counter() - started)
+                    except Exception:
+                        pass
             history.append(
                 {"role": "tool", "tool_call_id": tc.id, "name": tc.name, "content": content}
             )

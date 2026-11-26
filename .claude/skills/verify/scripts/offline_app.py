@@ -16,6 +16,7 @@ settings = Settings(
     graph_api_version="v23.0",
     db_path=DB,
     owner_phone_number="5491166260601",
+    hmac_key="verify-offline-hmac",
 )
 
 

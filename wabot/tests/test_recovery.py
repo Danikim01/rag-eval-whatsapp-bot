@@ -73,9 +73,9 @@ def test_startup_prunes_old_data(tmp_path):
 
     settings = make_settings(tmp_path)
     store = MessageStore(settings.db_path)
-    store.add_turn("111", "user", "viejo")
+    store.complete("old1", "111", "viejo", "respuesta")
     with sqlite3.connect(settings.db_path) as raw:
-        raw.execute("UPDATE turns SET created_at = datetime('now', '-4000 days')")
+        raw.execute("UPDATE mensajes SET created_at = datetime('now', '-4000 days')")
 
     async def sender(to, text):
         pass
@@ -108,3 +108,7 @@ def test_webhook_persists_message_before_ack(tmp_path):
     r = client.post("/webhook", content=body, headers={"X-Hub-Signature-256": sig})
     assert r.status_code == 200
     assert store.pending() == [("w9", "5491111111111", "hola")]
+
+
+def test_retention_is_thirty_days():
+    assert app_module.RETENTION_DAYS == 30

@@ -107,3 +107,11 @@ def test_con_pedidos_reconoce_la_jerga_de_compra():
     prompt = build_system_prompt(None, with_pedidos=True).lower()
     for verbo in ("separame", "sepárame", "agregame", "sumame", "anotame", "uno por talle y color"):
         assert verbo in prompt
+
+
+def test_prompt_define_curva_y_borrador_vs_cerrado():
+    prompt = build_system_prompt(None, with_pedidos=True).lower()
+    assert "una unidad de cada talle" in prompt or "1 unidad de cada talle" in prompt
+    assert "curva" in prompt
+    assert "borrador" in prompt
+    assert "definitivamente" in prompt

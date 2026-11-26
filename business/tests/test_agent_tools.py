@@ -4,7 +4,7 @@ from business.agent.tools_catalog import (
     build_buscar_info,
     build_derivar_a_humano,
     HANDOFF_SIGNAL,
-    HANDOFF_COOLDOWN_SECONDS,
+    HANDOFF_REPEAT_NOTICE,
 )
 from business.loader import Chunk
 
@@ -44,73 +44,48 @@ def test_buscar_info_rejects_empty_query():
 
 
 
-class FakeClock:
-    def __init__(self, now: float = 1000.0) -> None:
-        self.now = now
-
-    def __call__(self) -> float:
-        return self.now
-
-
-def _derivar(clock: FakeClock, store: dict[str, float] | None = None, conversation: str = "conv-1"):
-    return build_derivar_a_humano(conversation, clock=clock, store=store if store is not None else {})
+def _derivar(ya_derivo=None, conversation: str = "conv-1"):
+    if ya_derivo is None:
+        return build_derivar_a_humano(conversation)
+    return build_derivar_a_humano(conversation, ya_derivo=ya_derivo)
 
 
 def test_derivar_first_call_returns_handoff_signal():
-    tool = _derivar(FakeClock())
+    tool = _derivar()
     assert tool.run({"motivo": "quiere estampar su logo"}) == HANDOFF_SIGNAL
 
 
-def test_derivar_second_call_within_hour_does_not_repeat():
-    clock = FakeClock()
-    tool = _derivar(clock)
-    tool.run({"motivo": "reclamo"})
-    clock.now += HANDOFF_COOLDOWN_SECONDS - 1
+def test_derivar_when_already_derived_does_not_repeat():
+    tool = _derivar(lambda: True)
     result = tool.run({"motivo": "reclamo otra vez"})
+    assert result == HANDOFF_REPEAT_NOTICE
     assert HANDOFF_SIGNAL not in result
     assert "derivaci" in result.lower()
 
 
-def test_derivar_allowed_again_after_hour():
-    clock = FakeClock()
-    tool = _derivar(clock)
-    tool.run({"motivo": "reclamo"})
-    clock.now += HANDOFF_COOLDOWN_SECONDS
+def test_derivar_consults_ya_derivo_on_every_call():
+    estado = {"derivo": False}
+    tool = _derivar(lambda: estado["derivo"])
+    assert tool.run({"motivo": "reclamo"}) == HANDOFF_SIGNAL
+    estado["derivo"] = True
+    assert tool.run({"motivo": "reclamo"}) == HANDOFF_REPEAT_NOTICE
+    estado["derivo"] = False
     assert tool.run({"motivo": "reclamo"}) == HANDOFF_SIGNAL
 
 
-def test_derivar_cooldown_is_per_conversation():
-    clock = FakeClock()
-    store: dict[str, float] = {}
-    a = _derivar(clock, store, "conv-a")
-    b = _derivar(clock, store, "conv-b")
-    a.run({"motivo": "reclamo"})
-    assert b.run({"motivo": "reclamo"}) == HANDOFF_SIGNAL
-
-
 def test_derivar_rejects_empty_and_too_long_motivo():
-    tool = _derivar(FakeClock())
+    tool = _derivar()
     assert tool.run({"motivo": ""}).startswith("Error en los argumentos de derivar_a_humano")
     assert tool.run({"motivo": "x" * 301}).startswith("Error en los argumentos de derivar_a_humano")
 
 
 def test_derivar_schema_has_no_phone_argument():
-    props = _derivar(FakeClock()).spec()["parameters"]["properties"]
+    props = _derivar().spec()["parameters"]["properties"]
     assert set(props) == {"motivo"}
 
 
-def test_derivar_rejected_call_does_not_consume_cooldown():
-    clock = FakeClock()
-    tool = _derivar(clock)
+def test_derivar_rejected_call_does_not_consult_ya_derivo():
+    llamadas = []
+    tool = _derivar(lambda: llamadas.append(1) or False)
     tool.run({"motivo": ""})
-    assert tool.run({"motivo": "reclamo"}) == HANDOFF_SIGNAL
-
-
-def test_derivar_libera_conversaciones_con_cooldown_vencido():
-    store: dict[str, float] = {}
-    clock = FakeClock(0.0)
-    for i in range(20):
-        _derivar(clock, store, f"c{i}").run({"motivo": "x"})
-    clock.now = HANDOFF_COOLDOWN_SECONDS + 1
-    _derivar(clock, store, "nueva").run({"motivo": "x"})
-    assert list(store) == ["nueva"]
+    assert llamadas == []

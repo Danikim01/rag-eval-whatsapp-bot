@@ -1,3 +1,5 @@
+import re
+
 from pydantic import BaseModel, Field
 
 from business.agent.surtido import repartir
@@ -13,12 +15,13 @@ PEDIDO_DOWN_NOTICE = CLIENT_MARK + "Ahora no puedo consultar el catálogo para a
 MAX_ITEMS = 10
 FALTANTE = "\x00faltante\x00"
 MAX_VARIANTES = 12
+CURVA = {"curva", "curvas", "curva completa", "curvas completas"}
 
 
 class ItemPedido(BaseModel):
     modelo: str = Field(min_length=1, max_length=100, description="Solo el nombre del modelo, sin color ni talle")
     color: NullableStr = Field(default=None, min_length=1, max_length=50, description="Color que dijo el cliente, nunca la tela (bengalina, engomado). Omitir si no lo dijo")
-    talle: NullableStr = Field(default=None, min_length=1, max_length=20, description="Talle que dijo el cliente. Omitir si no lo dijo")
+    talle: NullableStr = Field(default=None, min_length=1, max_length=20, description="Talle que dijo el cliente. Si dijo curva o curvas, pasar 'curva' y en cantidad cuantas curvas. Omitir si no lo dijo")
     cantidad: int = Field(ge=1, le=MAX_UNITS, description="Unidades que dijo el cliente")
     surtido: bool = Field(default=False, description="true si el cliente pidio surtido, variado, de todos los colores, o una cantidad sin decir color. El codigo reparte los colores")
     uno_por_variante: bool = Field(default=False, description="true si el cliente pidio uno por talle y color, una de cada una, uno de cada. El codigo arma 1 unidad de cada talle y color con stock. Si dijo un color, solo ese. Pasar cantidad=1")
@@ -44,6 +47,29 @@ def _talle_en_pregunta(pregunta: str) -> str | None:
     dichos = set(_TALLE_EN_TEXTO.findall(normalizar(pregunta)))
     return dichos.pop() if len(dichos) == 1 else None
 
+
+
+def rango_talles(talles: list[str]) -> str:
+    claves = [clave_talle(t) for t in talles]
+    nums = [int(c[1:]) for c in claves if re.fullmatch(r"t\d+", c)]
+    if len(nums) == len(claves) and len(nums) > 2 and nums == list(range(nums[0], nums[0] + len(nums))):
+        return f"T{nums[0]} a T{nums[-1]}"
+    return ", ".join(f"T{n}" if re.fullmatch(r"t\d+", c) else t for t, c, n in zip(talles, claves, nums + [0] * len(claves)))
+
+
+def lineas_borrador(items: list[PedidoItem]) -> list[str]:
+    grupos: dict[tuple, list[PedidoItem]] = {}
+    for i in items:
+        grupos.setdefault((i.modelo, i.color, i.cantidad, i.precio), []).append(i)
+    lineas = []
+    for (modelo, color, cantidad, precio), propios in grupos.items():
+        nombre = f"{modelo} {color}".strip()
+        if len(propios) == 1:
+            i = propios[0]
+            lineas.append(f"- {nombre} {etiqueta_talle(i.talle)}: {cantidad} x ${precio} = ${cantidad * precio}")
+        else:
+            lineas.append(f"- {nombre}, {cantidad} por talle ({rango_talles([i.talle for i in propios])}): ${cantidad * precio * len(propios)}")
+    return lineas
 
 def build_armar_borrador(
     fuente: FuenteCatalogo,
@@ -153,7 +179,7 @@ def build_armar_borrador(
             return [], f"No hay stock de {nombre}{f' en {color}' if color else ''}."
         if len(con_stock) > MAX_VARIANTES:
             return [], f"{nombre} tiene {len(con_stock)} combinaciones de talle y color, son demasiadas para una por cada una. Decime un color o un talle."
-        return [PedidoItem(modelo=v.modelo, color=v.color, talle=v.talle, cantidad=1, precio=v.precio) for v in con_stock], None
+        return [PedidoItem(modelo=v.modelo, color=v.color, talle=v.talle, cantidad=item.cantidad, precio=v.precio) for v in con_stock], None
 
     def disponible(item: PedidoItem) -> int:
         variantes = fuente.buscar_variantes(item.modelo)
@@ -166,13 +192,18 @@ def build_armar_borrador(
         ]
         return sum(v.unidades for v in variantes)
 
+    def es_curva(item: ItemPedido) -> bool:
+        return item.talle is not None and normalizar(item.talle) in CURVA
+
     def armar_borrador_pedido(args: ArmarBorradorArgs) -> str:
-        """Arma el borrador del pedido con los items que el cliente pidio y le muestra el resumen con el total para que lo confirme. Usala apenas el cliente diga modelo y cantidad. El color y el talle son opcionales: si el modelo tiene un solo color o talle se completan solos, y si faltan la tool devuelve las opciones con stock para que se las preguntes. El color nunca es la tela. Si el cliente pide surtido, variado, de todos los colores o una cantidad sin color, pasa surtido=true y el codigo reparte parejo entre los colores con stock, nunca lo repartas vos. Si el cliente pide uno por talle y color, una de cada una o uno de cada, pasa uno_por_variante=true con cantidad=1: el codigo arma 1 unidad de cada talle y color con stock (solo del color si lo dijo). Si la tool avisa que no alcanza el stock, contale al cliente y solo si acepta llamala de nuevo con aceptar_menos=true. No confirma nada: el cliente confirma con un si. Args: items (lista de modelo, color, talle, cantidad, surtido, uno_por_variante, aceptar_menos)."""
+        """Arma el borrador del pedido con los items que el cliente pidio y le muestra el resumen con el total para que lo confirme. Usala apenas el cliente diga modelo y cantidad. El color y el talle son opcionales: si el modelo tiene un solo color o talle se completan solos, y si faltan la tool devuelve las opciones con stock para que se las preguntes. El color nunca es la tela. Si el cliente pide surtido, variado, de todos los colores o una cantidad sin color, pasa surtido=true y el codigo reparte parejo entre los colores con stock, nunca lo repartas vos. Si el cliente pide uno por talle y color, una de cada una, uno de cada, o una curva (1 unidad de cada talle T1 a T6), pasa uno_por_variante=true con cantidad=1 (o talle='curva'): el codigo arma 1 unidad de cada talle y color con stock (solo del color si lo dijo). Si pide N curvas, cantidad=N. Si la tool avisa que no alcanza el stock, contale al cliente y solo si acepta llamala de nuevo con aceptar_menos=true. No confirma nada: el cliente confirma con un si. Args: items (lista de modelo, color, talle, cantidad, surtido, uno_por_variante, aceptar_menos)."""
         try:
             resueltos: list[PedidoItem] = []
             errores: list[str] = []
             notas: list[str] = []
             for item in args.items:
+                if es_curva(item):
+                    item = item.model_copy(update={"talle": None, "uno_por_variante": True})
                 if item.uno_por_variante:
                     varios, error = resolver_uno_por_variante(item)
                     if error:
@@ -208,7 +239,10 @@ def build_armar_borrador(
                 return CLIENT_MARK + " ".join(faltantes)
             limpios = [e.replace(FALTANTE, "") for e in errores]
             return CLIENT_MARK + " ".join(limpios) + " No armé el pedido. ¿Querés ajustarlo?"
-        items = list(agrupados.values())
+        previo = orders.borrador_abierto(conversacion)
+        vigentes = {(normalizar(i.modelo), normalizar(i.color), normalizar(i.talle)): i for i in previo.items} if previo else {}
+        vigentes.update(agrupados)
+        items = list(vigentes.values())
         total = sum(i.cantidad * i.precio for i in items)
         orders.crear_borrador(conversacion, items, total)
         if estado is not None:
@@ -226,8 +260,8 @@ def build_armar_borrador(
                     cantidad=sum(i.cantidad for i in propios),
                     modo=modo,
                 )
-        lineas = "\n".join(f"- {i.modelo} {i.color} {etiqueta_talle(i.talle)}: {i.cantidad} x ${i.precio} = ${i.cantidad * i.precio}" for i in items)
+        lineas = "\n".join(lineas_borrador(items))
         aviso = "".join(f"{n}\n" for n in notas)
-        return CLIENT_MARK + f"Armé tu pedido:\n{lineas}\n{aviso}Total: ${total}\n¿Lo confirmás? Respondé sí para enviarlo a aprobación o no para cancelarlo."
+        return CLIENT_MARK + f"Este es el borrador de tu pedido, todavía no está cerrado:\n{lineas}\n{aviso}Total: ${total}\nPodés seguir sumando o cambiando prendas. Cuando esté listo, respondé sí para confirmarlo: al confirmar el pedido queda cerrado definitivamente y pasa a aprobación, y cualquier cambio posterior será un pedido nuevo. Respondé no para cancelarlo."
 
     return Tool("armar_borrador_pedido", armar_borrador_pedido.__doc__ or "", ArmarBorradorArgs, armar_borrador_pedido)

@@ -16,11 +16,12 @@ class Settings:
     db_path: str
     owner_phone_number: str
     admin_phone_numbers: frozenset[str] = frozenset()
+    hmac_key: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
         load_dotenv()
-        required = ["WA_VERIFY_TOKEN", "WA_APP_SECRET", "WA_ACCESS_TOKEN", "WA_PHONE_NUMBER_ID", "OWNER_PHONE_NUMBER"]
+        required = ["WA_VERIFY_TOKEN", "WA_APP_SECRET", "WA_ACCESS_TOKEN", "WA_PHONE_NUMBER_ID", "OWNER_PHONE_NUMBER", "WABOT_HMAC_KEY"]
         missing = [k for k in required if not os.environ.get(k)]
         if missing:
             raise RuntimeError(f"Missing env vars: {', '.join(missing)}")
@@ -39,4 +40,5 @@ class Settings:
             db_path=os.environ.get("WABOT_DB_PATH") or str(load_tenant().db_path),
             owner_phone_number=owner,
             admin_phone_numbers=frozenset(admins | {owner}),
+            hmac_key=os.environ["WABOT_HMAC_KEY"],
         )

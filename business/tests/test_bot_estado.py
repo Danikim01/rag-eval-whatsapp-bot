@@ -34,8 +34,7 @@ def turno(texto, orders, estados, script, history=None, wa=WA):
     provider = ScriptedProvider(script)
     reply_completo(
         texto, history or [], OWNER, FakeRetriever(), generate,
-        provider=provider, catalogo=catalogo(), conversation_id=wa,
-        handoff_store={}, orders=orders, estados=estados,
+        provider=provider, catalogo=catalogo(), conversation_id=wa, orders=orders, estados=estados,
     )
     return provider
 
@@ -161,5 +160,5 @@ def test_sin_estados_el_bot_sigue_funcionando(orders):
     provider = ScriptedProvider([llamada("armar_borrador_pedido", **ARMAR), AssistantMessage(text="ok")])
     reply_completo(
         "quiero 6", [], OWNER, FakeRetriever(), generate,
-        provider=provider, catalogo=catalogo(), conversation_id=WA, handoff_store={}, orders=orders,
+        provider=provider, catalogo=catalogo(), conversation_id=WA, orders=orders,
     )

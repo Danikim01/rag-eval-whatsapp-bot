@@ -54,7 +54,7 @@ def responder(texto, orders, provider=None, gen=generate, catalogo=None):
     return sin_emoji(reply_completo(
         texto, [], OWNER, FakeRetriever(), gen,
         provider=provider or ScriptedProvider([]), catalogo=catalogo or FakeFuente([]),
-        conversation_id=WA, handoff_store={}, orders=orders,
+        conversation_id=WA, orders=orders,
     ).texto)
 
 
@@ -97,7 +97,7 @@ def test_el_borrador_de_otro_cliente_no_se_confirma(orders, borrador):
     reply_completo(
         "sí", [], OWNER, FakeRetriever(), generate,
         provider=ScriptedProvider([AssistantMessage(text="agente")]), catalogo=FakeFuente([]),
-        conversation_id="otro", handoff_store={}, orders=orders,
+        conversation_id="otro", orders=orders,
     )
     assert orders.get(borrador.id).estado == "borrador"
 
@@ -109,7 +109,7 @@ def test_agente_recibe_la_tool_de_pedidos_solo_con_store(orders):
     sin = ScriptedProvider([AssistantMessage(text="ok")])
     reply_completo(
         "hola, quiero comprar", [], OWNER, FakeRetriever(), generate,
-        provider=sin, catalogo=FakeFuente([]), conversation_id=WA, handoff_store={},
+        provider=sin, catalogo=FakeFuente([]), conversation_id=WA,
     )
     assert "armar_borrador_pedido" not in sin.calls[0][1]
 
@@ -140,7 +140,7 @@ def test_separar_reservar_apartar_retirar_redirigen_sin_store_de_pedidos(texto):
     out = reply_completo(
         texto, [], OWNER, FakeRetriever(), explode,
         provider=ScriptedProvider([]), catalogo=FakeFuente([]),
-        conversation_id=WA, handoff_store={},
+        conversation_id=WA,
     ).texto
     assert OWNER in out and "modelos u horarios" in out
 
@@ -211,3 +211,40 @@ def test_handoff_real_sigue_derivando_con_pedidos_activos(orders):
     out = responder("quiero hablar con una persona", orders, provider=provider, gen=lambda prompt: "handoff")
     assert "wa.me" in out
     assert provider.calls == []
+
+
+def test_confirmado_aclara_cierre_definitivo():
+    from business.bot import PEDIDO_CONFIRMADO
+
+    assert "cerrado definitivamente" in PEDIDO_CONFIRMADO
+    assert "pedido nuevo" in PEDIDO_CONFIRMADO
+
+
+@pytest.mark.parametrize("claim", [
+    "Tu pedido no fue enviado todavía, ¿lo confirmamos?",
+    "Todavía no se envió tu pedido.",
+    "El pedido no llegó al equipo.",
+    "Disculpá, no te puedo confirmar el envío porque el pedido aún no está en proceso.",
+    "Tu pedido todavía no está confirmado.",
+])
+def test_falso_no_enviado_tras_confirmar_se_corrige(orders, borrador, claim):
+    orders.confirmar(borrador.id)
+    out = responder("gracias", orders, provider=ScriptedProvider([AssistantMessage(text=claim)]))
+    assert f"N° {borrador.id}" in out
+    assert "confirmado" in out and "no fue enviado" not in out
+
+
+def test_no_enviado_con_borrador_abierto_no_se_toca(orders, borrador):
+    claim = "Tu pedido no fue enviado todavía, ¿lo confirmamos?"
+    out = responder("y mi pedido?", orders, provider=ScriptedProvider([AssistantMessage(text=claim)]))
+    assert out == claim
+
+
+@pytest.mark.parametrize("texto", [
+    "No tenemos stock de ese modelo, pero podemos armar un pedido nuevo.",
+    "Los pedidos no se pueden modificar una vez confirmados.",
+])
+def test_respuestas_normales_tras_confirmar_no_se_pisan(orders, borrador, texto):
+    orders.confirmar(borrador.id)
+    out = responder("consulta", orders, provider=ScriptedProvider([AssistantMessage(text=texto)]))
+    assert out == texto

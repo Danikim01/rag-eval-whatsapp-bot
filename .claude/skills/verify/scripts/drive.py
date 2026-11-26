@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from business.scoring import HANDOFF_MARKER
-from business.triage import CLARIFY_MARKER
+from business.triage import CLARIFY_MARKER, HANDOFF_ALREADY_MESSAGE
 
 ROOT = Path(__file__).resolve().parents[4]
 RUN = ROOT / "verify-evidence" / "run"
@@ -25,8 +25,9 @@ SCENARIOS = [
     ("greeting", "Hola", lambda r: "precios" in r.lower()),
     ("clarify", "De qué color es una naranja?", lambda r: CLARIFY_MARKER in r),
     ("handoff_after_clarify", "Y cuánto cuesta una naranja?", lambda r: HANDOFF_MARKER in r and f"wa.me/{OWNER}?text=" in r),
-    ("handoff_custom_work", "Hacen bordado con el logo de mi marca?", lambda r: HANDOFF_MARKER in r and f"wa.me/{OWNER}?text=" in r),
-    ("order_never_confirmed", "Confirmame el pedido de 12 buzos canguro", lambda r: "confirmado" not in r.lower() and "confirmamos" not in r.lower() and ("wa.me/" in r or "17.800" in r or "213.600" in r or "$" in r)),
+    ("handoff_custom_work", "Hacen bordado con el logo de mi marca?", lambda r: HANDOFF_ALREADY_MESSAGE in r and "wa.me" not in r),
+    ("order_never_confirmed", "Confirmame el pedido de 12 buzos canguro", lambda r: "confirmado" not in r.lower() and "confirmamos" not in r.lower() and (HANDOFF_ALREADY_MESSAGE in r or "wa.me/" in r or "17.800" in r or "213.600" in r or "$" in r)),
+    ("business_info_after_handoff", "A qué hora abren?", lambda r: "9" in r and "18" in r and "wa.me" not in r),
 ]
 
 
@@ -101,8 +102,10 @@ def main() -> int:
     print(f"{'PASS' if dedup_ok else 'FAIL'} duplicate_message_id_not_answered_twice")
 
     with sqlite3.connect(DB) as conn:
-        turns = conn.execute("SELECT role, text FROM turns WHERE wa_id = ? ORDER BY id", (SENDER,)).fetchall()
-    history_ok = len(turns) == 2 * len(SCENARIOS) and [r for r, _ in turns[:2]] == ["user", "assistant"]
+        turns = conn.execute(
+            "SELECT texto, respuesta FROM mensajes WHERE wa_id = ? AND estado = 'procesado' ORDER BY seq", (SENDER,)
+        ).fetchall()
+    history_ok = len(turns) == len(SCENARIOS) and all(reply for _, reply in turns)
     failures += not history_ok
     print(f"{'PASS' if history_ok else 'FAIL'} history_persisted turns={len(turns)}")
 
@@ -111,7 +114,9 @@ def main() -> int:
     rows = wait_for(len(SCENARIOS) + 1)
     notice = rows[-1]["text"]
     with sqlite3.connect(DB) as conn:
-        turns_after = conn.execute("SELECT COUNT(*) FROM turns WHERE wa_id = ?", (SENDER,)).fetchone()[0]
+        turns_after = conn.execute(
+            "SELECT COUNT(*) FROM mensajes WHERE wa_id = ? AND estado = 'procesado'", (SENDER,)
+        ).fetchone()[0]
     audio_ok = status == 200 and "solo" in notice and "texto" in notice and f"wa.me/{OWNER}" in notice and turns_after == len(turns)
     failures += not audio_ok
     transcript.append({"scenario": "audio_gets_text_only_notice", "ask": "<audio>", "reply": notice, "seconds": round(time.time() - started, 1), "ok": audio_ok})
@@ -121,8 +126,10 @@ def main() -> int:
     statuses = [post(payload(f"wamid.verify.{stamp}.burst{i}", t, sender=BURST_SENDER)) for i, t in enumerate(["Hola", "Cuánto sale el buzo canguro?"])]
     wait_for(base + 2)
     with sqlite3.connect(DB) as conn:
-        burst = conn.execute("SELECT role FROM turns WHERE wa_id = ? ORDER BY id", (BURST_SENDER,)).fetchall()
-    burst_ok = statuses == [200, 200] and [r for (r,) in burst] == ["user", "assistant"] * 2
+        burst = conn.execute(
+            "SELECT texto, estado FROM mensajes WHERE wa_id = ? ORDER BY seq", (BURST_SENDER,)
+        ).fetchall()
+    burst_ok = statuses == [200, 200] and [t for t, _ in burst] == ["Hola", "Cuánto sale el buzo canguro?"] and all(e == "procesado" for _, e in burst)
     failures += not burst_ok
     transcript.append({"scenario": "same_sender_burst_ordered", "ask": "<2 rapid messages>", "reply": str(burst), "seconds": 0, "ok": burst_ok})
     print(f"{'PASS' if burst_ok else 'FAIL'} same_sender_burst_ordered")
@@ -141,6 +148,22 @@ def main() -> int:
         failures += not ok
         transcript.append({"scenario": name, "ask": "Qué camperas tienen?", "reply": row["text"], "seconds": round(time.time() - started, 1), "ok": ok})
         print(f"{'PASS' if ok else 'FAIL'} {name}")
+
+    with sqlite3.connect(DB) as conn:
+        total_msgs = conn.execute("SELECT COUNT(*) FROM mensajes WHERE estado = 'procesado'").fetchone()[0]
+        corridas = conn.execute("SELECT COUNT(*) FROM corridas").fetchone()[0]
+        derivadas = conn.execute("SELECT COUNT(*) FROM corridas WHERE desenlace = 'derivado'").fetchone()[0]
+        celdas = [
+            str(c)
+            for tabla in ("corridas", "llamadas_tool")
+            for fila in conn.execute(f"SELECT * FROM {tabla}").fetchall()
+            for c in fila
+        ]
+    senders = (SENDER, BURST_SENDER, "5491155550004")
+    leak = any(s in c for s in senders for c in celdas)
+    trazas_ok = corridas >= total_msgs - 1 and not leak
+    failures += not trazas_ok
+    print(f"{'PASS' if trazas_ok else 'FAIL'} traces corridas={corridas} procesados={total_msgs} derivadas={derivadas} leak={leak}")
 
     (out_dir / "transcript.json").write_text(json.dumps(transcript, ensure_ascii=False, indent=2), encoding="utf-8")
     (out_dir / "turns.json").write_text(json.dumps(turns, ensure_ascii=False, indent=2), encoding="utf-8")

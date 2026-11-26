@@ -122,7 +122,7 @@ def test_la_tool_no_recibe_telefono():
 
 def test_color_y_talle_opcionales_se_completan_con_unica_opcion(orders):
     out = client_text(tool(orders).run({"items": [{"modelo": "Buzo canguro", "cantidad": 4}]}))
-    assert "Armé tu pedido" in out
+    assert "borrador de tu pedido" in out
     assert orders.borrador_abierto(WA).items[0].color == "gris"
 
 
@@ -134,7 +134,7 @@ def test_sin_talle_ofrece_talles_con_stock(orders):
 
 def test_tela_en_color_se_ignora(orders):
     out = client_text(tool(orders).run({"items": [{"modelo": "Buzo canguro", "color": "canguro", "cantidad": 2}]}))
-    assert "Armé tu pedido" in out
+    assert "borrador de tu pedido" in out
 
 
 def test_sin_color_con_varios_colores_los_lista(orders):
@@ -173,12 +173,55 @@ def tool_sistar(orders, pregunta=""):
 
 def test_modelo_con_color_talle_y_plural_dentro_del_nombre(orders):
     out = client_text(tool_sistar(orders).run({"items": [{"modelo": "pantalones chupin bengalina marino T2", "cantidad": 5}]}))
-    assert "Armé tu pedido" in out
+    assert "borrador de tu pedido" in out
     assert "Pantalon chupin bengalina marino talle 2: 5 x $1000" in out
 
 
 @pytest.mark.parametrize("talle", ["1", "t1", "T1", "talle 1", "Talle T1"])
 def test_talle_sin_prefijo_equivale_a_t_numero(orders, talle):
     out = client_text(tool_sistar(orders).run({"items": [{"modelo": "Blazer clasico sastrero", "color": "negro", "talle": talle, "cantidad": 3}]}))
-    assert "Armé tu pedido" in out
+    assert "borrador de tu pedido" in out
     assert "negro talle 1: 3 x" in out
+
+
+def test_curva_arma_una_unidad_por_talle(orders):
+    out = client_text(tool_sistar(orders).run({"items": [{"modelo": "Blazer clasico sastrero", "talle": "curva", "cantidad": 1}]}))
+    assert "Blazer clasico sastrero negro, 1 por talle (T1, T2): $2000" in out
+    assert "Total: $2000" in out
+
+
+def test_n_curvas_multiplica_cada_talle(orders):
+    out = client_text(tool_sistar(orders).run({"items": [{"modelo": "Blazer clasico sastrero", "talle": "curvas", "cantidad": 3}]}))
+    assert "3 por talle (T1, T2): $6000" in out
+    assert "Total: $6000" in out
+
+
+def test_borrador_aclara_que_no_esta_cerrado_y_que_confirmar_lo_cierra(orders):
+    out = client_text(tool_sistar(orders).run({"items": [{"modelo": "Blazer clasico sastrero", "color": "negro", "talle": "T1", "cantidad": 1}]})).lower()
+    assert "borrador" in out
+    assert "todavía no está cerrado" in out
+    assert "cerrado definitivamente" in out
+
+
+def test_rango_de_talles_consecutivos_se_resume():
+    from business.agent.tools_pedido import rango_talles
+
+    assert rango_talles(["T1", "T2", "T3", "T4", "T5", "T6"]) == "T1 a T6"
+    assert rango_talles(["talle 1", "talle 3"]) == "T1, T3"
+
+
+def test_nuevo_borrador_conserva_items_del_borrador_abierto(orders):
+    tool(orders).run({"items": [item(cantidad=6)]})
+    tool(orders).run({"items": [item("Buzo canguro", "gris", "M", 4)]})
+    pedido = orders.borrador_abierto(WA)
+    assert {(i.modelo, i.cantidad) for i in pedido.items} == {("Remera basica", 6), ("Buzo canguro", 4)}
+    assert pedido.total == 10000
+
+
+def test_reenviar_la_misma_variante_pisa_la_cantidad(orders):
+    tool(orders).run({"items": [item(cantidad=6)]})
+    out = client_text(tool(orders).run({"items": [item(cantidad=8)]}))
+    pedido = orders.borrador_abierto(WA)
+    assert [(i.modelo, i.cantidad) for i in pedido.items] == [("Remera basica", 8)]
+    assert pedido.total == 8000
+    assert "$8000" in out

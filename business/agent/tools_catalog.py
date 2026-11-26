@@ -1,4 +1,3 @@
-import time
 from typing import Callable
 
 from pydantic import BaseModel, Field
@@ -34,22 +33,11 @@ def build_buscar_info(retriever: Retriever, k: int) -> Tool:
     return Tool("buscar_info", buscar_info.__doc__ or "", BuscarInfoArgs, buscar_info)
 
 
-def build_derivar_a_humano(
-    conversation_id: str,
-    clock: Callable[[], float] = time.time,
-    store: dict[str, float] | None = None,
-) -> Tool:
-    last_handoff: dict[str, float] = store if store is not None else {}
-
+def build_derivar_a_humano(conversation_id: str, ya_derivo: Callable[[], bool] = lambda: False) -> Tool:
     def derivar_a_humano(args: DerivarArgs) -> str:
         """Deriva la conversacion a una persona del equipo (reclamos, pedidos personalizados, confirmar pedidos). Arg motivo: razon breve."""
-        now = clock()
-        previous = last_handoff.get(conversation_id)
-        if previous is not None and now - previous < HANDOFF_COOLDOWN_SECONDS:
+        if ya_derivo():
             return HANDOFF_REPEAT_NOTICE
-        for otra in [c for c, t in last_handoff.items() if now - t >= HANDOFF_COOLDOWN_SECONDS]:
-            del last_handoff[otra]
-        last_handoff[conversation_id] = now
         return HANDOFF_SIGNAL
 
     return Tool("derivar_a_humano", derivar_a_humano.__doc__ or "", DerivarArgs, derivar_a_humano)

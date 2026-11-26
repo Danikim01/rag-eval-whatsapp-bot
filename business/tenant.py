@@ -31,6 +31,10 @@ class Tenant(BaseModel, frozen=True):
         return self.data_dir / "catalogo.csv"
 
     @property
+    def negocio_md(self) -> Path:
+        return self.data_dir / "negocio.md"
+
+    @property
     def fotos_csv(self) -> Path:
         return self.data_dir / "fotos.csv"
 

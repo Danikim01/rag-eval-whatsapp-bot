@@ -20,6 +20,7 @@ from wabot.notifier import GraphOwnerSender, Notifier, OwnerSender
 from wabot.orders import OrderStore
 from wabot.store import MessageStore
 from wabot.sweeper import SWEEP_INTERVAL_SECONDS, run_pruner, run_sweeper
+from wabot.trazas import PodaTrazas, SqliteTracer, Tracer
 from business.tenant import load_tenant
 from business.triage import text_only_message
 from wabot.whatsapp import (
@@ -74,7 +75,7 @@ Responder = Callable[[str, list[tuple[str, str]], str], Respuesta]
 
 HISTORY_TURNS = 12
 MAX_ATTEMPTS = 3
-RETENTION_DAYS = 365
+RETENTION_DAYS = 30
 MAX_TURNS_PER_SENDER = 200
 RECOVERY_WINDOW_SECONDS = 600
 RETRY_DELAYS_SECONDS = (2.0, 5.0)
@@ -103,9 +104,11 @@ def create_app(
     orders: OrderStore | None = None,
     sweep_interval: float = SWEEP_INTERVAL_SECONDS,
     stock: StockSync | None = None,
+    tracer: Tracer | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or MessageStore(settings.db_path)
+    tracer = tracer or SqliteTracer(settings.db_path)
     if typing_sender is None:
         if sender is None:
             typing_sender = make_graph_typing_sender(
@@ -126,7 +129,9 @@ def create_app(
     if responder is None:
         from wabot.rag_responder import build_responder
 
-        responder = build_responder(load_tenant().contacto_phone, orders, estados=store)
+        responder = build_responder(
+            load_tenant().contacto_phone, orders, estados=store, tracer=tracer, hmac_key=settings.hmac_key
+        )
     if stock is None:
         from wabot.stock import build_stock
 
@@ -291,11 +296,13 @@ def create_app(
         sweeper = asyncio.create_task(run_sweeper(orders, notifier, clock, sweep_interval))
         pruner = asyncio.create_task(run_pruner(store, RETENTION_DAYS, MAX_TURNS_PER_SENDER))
         orders_pruner = asyncio.create_task(run_pruner(orders, RETENTION_DAYS, MAX_TURNS_PER_SENDER))
+        trazas_pruner = asyncio.create_task(run_pruner(PodaTrazas(tracer), RETENTION_DAYS, MAX_TURNS_PER_SENDER))
         yield
         sweeper.cancel()
         pruner.cancel()
         orders_pruner.cancel()
-        await asyncio.gather(task, sweeper, pruner, orders_pruner, return_exceptions=True)
+        trazas_pruner.cancel()
+        await asyncio.gather(task, sweeper, pruner, orders_pruner, trazas_pruner, return_exceptions=True)
 
     app = FastAPI(lifespan=lifespan)
 

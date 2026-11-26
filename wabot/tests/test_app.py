@@ -144,7 +144,7 @@ def test_recovery_window_is_minutes_not_hours(tmp_path):
     store = MessageStore(settings.db_path)
     store.enqueue("old", "5491111111111", "hola")
     with sqlite3.connect(settings.db_path) as raw:
-        raw.execute("UPDATE inbox SET created_at = datetime('now', '-1 hours')")
+        raw.execute("UPDATE mensajes SET created_at = datetime('now', '-1 hours')")
     sent = []
 
     async def sender(to, body):

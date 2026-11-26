@@ -83,7 +83,7 @@ def test_answer_branch_runs_tool_loop():
     provider = ScriptedProvider([call("buscar_info", consulta="horarios"), AssistantMessage(text="Abrimos de 9 a 18")])
     out = reply(
         "a que hora abren?", [], OWNER, FakeRetriever(), make_generate("answer"),
-        provider=provider, conversation_id="c1", handoff_store={},
+        provider=provider, conversation_id="c1",
     )
     assert out == "Abrimos de 9 a 18"
     assert len(provider.calls) == 2
@@ -101,18 +101,17 @@ def test_handoff_signal_returns_owner_link():
     provider = ScriptedProvider([call("derivar_a_humano", motivo="quiere confirmar pedido"), AssistantMessage(text="ok")])
     out = reply(
         "confirmame el pedido", [], OWNER, FakeRetriever(), make_generate("answer"),
-        provider=provider, conversation_id="c2", handoff_store={},
+        provider=provider, conversation_id="c2",
     )
     assert f"https://wa.me/{OWNER}?text=" in out
     assert quote("confirmame el pedido") in out
 
 
 def test_repeat_handoff_does_not_resend_link():
-    store = {}
     first = ScriptedProvider([call("derivar_a_humano", motivo="m"), AssistantMessage(text="ok")])
-    reply("confirmar", [], OWNER, FakeRetriever(), make_generate("answer"), provider=first, conversation_id="c3", handoff_store=store)
+    reply("confirmar", [], OWNER, FakeRetriever(), make_generate("answer"), provider=first, conversation_id="c3", ya_derivo=lambda: False)
     second = ScriptedProvider([call("derivar_a_humano", motivo="m"), AssistantMessage(text="Ya tiene tu consulta una persona del equipo")])
-    out = reply("confirmar ya", [], OWNER, FakeRetriever(), make_generate("answer"), provider=second, conversation_id="c3", handoff_store=store)
+    out = reply("confirmar ya", [], OWNER, FakeRetriever(), make_generate("answer"), provider=second, conversation_id="c3", ya_derivo=lambda: True)
     assert "wa.me" not in out
     assert out == "Ya tiene tu consulta una persona del equipo"
     assert any(HANDOFF_REPEAT_NOTICE in m.get("content", "") for m in second.calls[1][0])
@@ -122,7 +121,7 @@ def test_history_and_question_reach_provider():
     provider = ScriptedProvider([AssistantMessage(text="hola")])
     reply(
         "y el envio?", [("user", "hola"), ("assistant", "buenas")], OWNER, FakeRetriever(), make_generate("answer"),
-        provider=provider, conversation_id="c4", handoff_store={},
+        provider=provider, conversation_id="c4",
     )
     messages = provider.calls[0][0]
     assert messages[0]["role"] == "system"
@@ -145,10 +144,10 @@ def test_consultar_stock_available_only_with_catalogo():
 
     with_cat = ScriptedProvider([AssistantMessage(text="a")])
     reply("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"),
-          provider=with_cat, conversation_id="c8", handoff_store={}, catalogo=Vacio())
+          provider=with_cat, conversation_id="c8", catalogo=Vacio())
     without = ScriptedProvider([AssistantMessage(text="a")])
     reply("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"),
-          provider=without, conversation_id="c9", handoff_store={})
+          provider=without, conversation_id="c9")
     assert "consultar_stock" in with_cat.calls[0][1]
     assert "consultar_stock" not in without.calls[0][1]
     assert "Nunca asumas 1" in with_cat.calls[0][0][0]["content"]
@@ -160,7 +159,7 @@ def test_empty_model_text_falls_back_to_retry_message():
 
     provider = ScriptedProvider([AssistantMessage(text="   ")])
     out = reply("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="c10", handoff_store={})
+                provider=provider, conversation_id="c10")
     assert out == EMPTY_REPLY_FALLBACK
 
 
@@ -190,7 +189,7 @@ def test_stock_tool_text_is_returned_verbatim_over_model_text():
         AssistantMessage(text="Hay stock, ¿querés que te derive con una persona?"),
     ])
     out = reply("tenes remeras?", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s1", handoff_store={}, catalogo=cat)
+                provider=provider, conversation_id="s1", catalogo=cat)
     assert "derive" not in out
     assert "color" in out
     assert "[RESPUESTA_AL_CLIENTE]" not in out
@@ -203,7 +202,7 @@ def test_stock_verdict_never_offers_handoff():
         AssistantMessage(text="Hay. Si querés te derivo con una persona"),
     ])
     out = reply("tenes 10 remeras?", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s2", handoff_store={}, catalogo=cat)
+                provider=provider, conversation_id="s2", catalogo=cat)
     assert out == "Sí, hay stock para 10 unidades de Remera."
 
 
@@ -213,7 +212,7 @@ def test_stock_down_is_returned_to_client():
         AssistantMessage(text=""),
     ])
     out = reply("tenes 3 remeras?", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s3", handoff_store={}, catalogo=BrokenCatalogo())
+                provider=provider, conversation_id="s3", catalogo=BrokenCatalogo())
     assert "no puedo consultar el stock" in out.lower()
 
 
@@ -225,7 +224,7 @@ def test_last_stock_result_wins():
         AssistantMessage(text="listo"),
     ])
     out = reply("5 remeras?", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s4", handoff_store={}, catalogo=cat)
+                provider=provider, conversation_id="s4", catalogo=cat)
     assert out == "Sí, hay stock para 5 unidades de Remera."
 
 
@@ -236,7 +235,7 @@ def test_question_reaches_stock_tool_for_model_disambiguation():
         AssistantMessage(text="x"),
     ])
     out = reply("tenes 2 remera lisa?", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s5", handoff_store={}, catalogo=cat)
+                provider=provider, conversation_id="s5", catalogo=cat)
     assert out == "Sí, hay stock para 2 unidades de Remera Lisa."
 
 
@@ -248,7 +247,7 @@ def test_handoff_takes_precedence_over_stock_text():
         AssistantMessage(text="ok"),
     ])
     out = reply("quiero 2 remeras", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s6", handoff_store={}, catalogo=cat)
+                provider=provider, conversation_id="s6", catalogo=cat)
     assert "wa.me" in out
 
 
@@ -259,7 +258,7 @@ def test_plural_question_disambiguates_model():
         AssistantMessage(text="x"),
     ])
     out = reply("necesito 2 remeras lisas, hay?", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s7", handoff_store={}, catalogo=cat)
+                provider=provider, conversation_id="s7", catalogo=cat)
     assert out == "Sí, hay stock para 2 unidades de Remera Lisa."
 
 
@@ -272,7 +271,7 @@ def test_stock_question_without_tool_call_asks_for_everything():
         AssistantMessage(text="Sí, tenemos remera."),
     ])
     out = reply("tenes remeras?", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s8", handoff_store={}, catalogo=cat)
+                provider=provider, conversation_id="s8", catalogo=cat)
     assert out == STOCK_ASK_ALL
 
 
@@ -284,7 +283,7 @@ def test_stock_question_without_tool_call_retries_and_uses_the_tool():
         AssistantMessage(text="x"),
     ])
     out = reply("tenes remera roja talle M y pantalon negro talle 4?", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s8b", handoff_store={}, catalogo=cat)
+                provider=provider, conversation_id="s8b", catalogo=cat)
     assert "Remera" in out
     assert "necesito que me digas" not in out
 
@@ -293,7 +292,7 @@ def test_non_stock_question_keeps_model_text_with_catalogo():
     cat = FakeCatalogo([_variante("Remera", "Rojo", "M")])
     provider = ScriptedProvider([AssistantMessage(text="Abrimos de 9 a 18")])
     out = reply("a que hora abren?", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s9", handoff_store={}, catalogo=cat)
+                provider=provider, conversation_id="s9", catalogo=cat)
     assert out == "Abrimos de 9 a 18"
 
 
@@ -301,7 +300,7 @@ def test_stock_question_without_tool_call_but_with_handoff_keeps_handoff():
     cat = FakeCatalogo([_variante("Remera", "Rojo", "M")])
     provider = ScriptedProvider([call("derivar_a_humano", motivo="m"), AssistantMessage(text="ok")])
     out = reply("tenes remeras?", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s10", handoff_store={}, catalogo=cat)
+                provider=provider, conversation_id="s10", catalogo=cat)
     assert "wa.me" in out
 
 
@@ -314,7 +313,7 @@ def test_stock_down_wins_over_model_handoff():
         AssistantMessage(text="ok"),
     ])
     out = reply("tenes 3 remeras?", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s11", handoff_store={}, catalogo=BrokenCatalogo())
+                provider=provider, conversation_id="s11", catalogo=BrokenCatalogo())
     assert out == client_text(STOCK_DOWN_NOTICE)
 
 
@@ -335,7 +334,7 @@ def _reply_raw(provider, cat, conv):
     from business.bot import reply as reply_raw
 
     return reply_raw("fotos de la remera roja", [], OWNER, FakeRetriever(), make_generate("answer"),
-                     provider=provider, conversation_id=conv, handoff_store={}, catalogo=cat, fotos=_HojaFotos())
+                     provider=provider, conversation_id=conv, catalogo=cat, fotos=_HojaFotos())
 
 
 def test_mostrar_producto_available_only_with_catalogo_and_prompt_directive():
@@ -344,7 +343,7 @@ def test_mostrar_producto_available_only_with_catalogo_and_prompt_directive():
     _reply_raw(with_cat, cat, "p1")
     without = ScriptedProvider([AssistantMessage(text="a")])
     reply("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"),
-          provider=without, conversation_id="p2", handoff_store={})
+          provider=without, conversation_id="p2")
     assert "mostrar_producto" in with_cat.calls[0][1]
     assert "mostrar_producto" not in without.calls[0][1]
     assert "mostrar_producto" in with_cat.calls[0][0][0]["content"]
@@ -412,7 +411,7 @@ def test_listado_text_is_returned_verbatim_without_mark_or_images():
         AssistantMessage(text="Tenemos polleras y blazers, ¿querés ver fotos? [RESPUESTA_AL_CLIENTE]"),
     ])
     resp = reply_completo("mostrame el catalogo", [], OWNER, FakeRetriever(), make_generate("answer"),
-                          provider=provider, conversation_id="l1", handoff_store={}, catalogo=cat)
+                          provider=provider, conversation_id="l1", catalogo=cat)
     assert "Pollera tubo - $100 - negro" in resp.texto
     assert "Blazer - $100 - azul" in resp.texto
     assert "Las fotos las mando por prenda" in resp.texto
@@ -434,7 +433,7 @@ def test_listado_unknown_category_lets_model_ask():
         AssistantMessage(text="No tenemos zapatos. Tenemos Polleras, ¿cuál querés ver?"),
     ])
     out = reply("tienen zapatos?", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="l2", handoff_store={}, catalogo=cat)
+                provider=provider, conversation_id="l2", catalogo=cat)
     assert out == "No tenemos zapatos. Tenemos Polleras, ¿cuál querés ver?"
     assert "[RESPUESTA_AL_CLIENTE]" not in out
 
@@ -445,7 +444,7 @@ def test_listado_down_is_returned_to_client_and_beats_handoff():
         AssistantMessage(text=""),
     ])
     out = reply("mostrame el catalogo", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="l3", handoff_store={}, catalogo=ListadoCaido())
+                provider=provider, conversation_id="l3", catalogo=ListadoCaido())
     assert "no puedo consultar el catálogo" in out.lower()
     assert "[RESPUESTA_AL_CLIENTE]" not in out
 
@@ -453,10 +452,10 @@ def test_listado_down_is_returned_to_client_and_beats_handoff():
 def test_listado_tool_registered_and_prompt_only_with_catalogo():
     with_cat = ScriptedProvider([AssistantMessage(text="a")])
     reply("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"),
-          provider=with_cat, conversation_id="l4", handoff_store={}, catalogo=ListadoCatalogo([]))
+          provider=with_cat, conversation_id="l4", catalogo=ListadoCatalogo([]))
     without = ScriptedProvider([AssistantMessage(text="a")])
     reply("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"),
-          provider=without, conversation_id="l5", handoff_store={})
+          provider=without, conversation_id="l5")
     assert "listar_catalogo" in with_cat.calls[0][1]
     assert "listar_catalogo" in with_cat.calls[0][0][0]["content"]
     assert "listar_catalogo" not in without.calls[0][1]
@@ -469,7 +468,7 @@ def test_listado_all_photos_request_keeps_cap_and_sends_no_images():
         AssistantMessage(text="Acá van todas las fotos"),
     ])
     resp = reply_completo("mandame fotos de todas las polleras", [], OWNER, FakeRetriever(), make_generate("answer"),
-                          provider=provider, conversation_id="l6", handoff_store={}, catalogo=cat)
+                          provider=provider, conversation_id="l6", catalogo=cat)
     assert not resp.medios
     assert "Pollera 4" in resp.texto and "decime cuál querés ver" in resp.texto
 
@@ -488,7 +487,7 @@ def test_conversation_id_and_photo_sheet_reach_mostrar_producto():
         AssistantMessage(text="listo"),
     ])
     out = reply("foto del blazer beige", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="5491100000000", handoff_store={},
+                provider=provider, conversation_id="5491100000000",
                 catalogo=cat, fotos=Hoja(), enviadas=enviadas)
     assert enviadas.pendientes("5491100000000", "Blazer", "Beige", ["https://x.test/a.jpg"]) == []
     assert enviadas.pendientes("otra", "Blazer", "Beige", ["https://x.test/a.jpg"]) == ["https://x.test/a.jpg"]
@@ -556,7 +555,7 @@ def test_listado_escrito_por_el_modelo_se_reintenta_y_usa_la_tool():
         AssistantMessage(text="listo"),
     ])
     resp = reply_completo("mostrame el catalogo de campera", [], OWNER, FakeRetriever(), make_generate("answer"),
-                          provider=provider, conversation_id="l5", handoff_store={}, catalogo=cat)
+                          provider=provider, conversation_id="l5", catalogo=cat)
     assert "Campera bengalina - $100 - beige" in resp.texto
     assert "engomado" not in resp.texto
     assert "Mirá todo en la web" in resp.texto
@@ -566,7 +565,7 @@ def test_listado_inventado_persistente_no_llega_al_cliente():
     cat = ListadoCatalogo([_poll("Campera bengalina", "beige", "Camperas")])
     provider = ScriptedProvider([AssistantMessage(text=FAKE_LISTADO), AssistantMessage(text=FAKE_LISTADO)])
     resp = reply_completo("mostrame el catalogo de campera", [], OWNER, FakeRetriever(), make_generate("answer"),
-                          provider=provider, conversation_id="l6", handoff_store={}, catalogo=cat)
+                          provider=provider, conversation_id="l6", catalogo=cat)
     assert "engomado" not in resp.texto
 
 
@@ -578,7 +577,7 @@ def test_multi_item_stock_answers_every_item():
         AssistantMessage(text="x"),
     ])
     out = reply("2 de talle 1 y 1 de talle 6 de remera", [], OWNER, FakeRetriever(), make_generate("answer"),
-                provider=provider, conversation_id="s8", handoff_store={}, catalogo=cat)
+                provider=provider, conversation_id="s8", catalogo=cat)
     assert "2 unidades" in out and "1 unidades" in out
 
 
@@ -596,10 +595,44 @@ def test_consultar_medidas_se_registra_solo_con_catalogo_y_medidas():
     cat = FakeCatalogo([_variante_foto("Remera", "Rojo")])
     con = ScriptedProvider([AssistantMessage(text="a")])
     reply_raw("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"), provider=con,
-              conversation_id="m1", handoff_store={}, catalogo=cat, medidas=_HojaMedidas())
+              conversation_id="m1", catalogo=cat, medidas=_HojaMedidas())
     sin = ScriptedProvider([AssistantMessage(text="a")])
     reply_raw("precio del envio", [], OWNER, FakeRetriever(), make_generate("answer"), provider=sin,
-              conversation_id="m2", handoff_store={}, catalogo=cat)
+              conversation_id="m2", catalogo=cat)
     assert "consultar_medidas" in con.calls[0][1]
     assert "consultar_medidas" not in sin.calls[0][1]
     assert "consultar_medidas" in con.calls[0][0][0]["content"]
+
+
+def test_triage_handoff_registers_derivation_without_leaking_question():
+    traced = []
+    out = reply(
+        "hacen bordado 5491155550001?", [], OWNER, FakeRetriever(), make_generate("handoff"),
+        trace=lambda nombre, args, resultado, segundos: traced.append((nombre, args, resultado)),
+    )
+    assert f"https://wa.me/{OWNER}?text=" in out
+    assert len(traced) == 1
+    assert traced[0][0] == "derivar_a_humano"
+    assert traced[0][2] == "HANDOFF_SOLICITADO"
+    assert "5491155550001" not in traced[0][1]
+
+
+def test_triage_handoff_repeated_within_cooldown_does_not_resend_link():
+    traced = []
+    out = reply(
+        "me derivas con una persona?", [], OWNER, FakeRetriever(), make_generate("handoff"),
+        ya_derivo=lambda: True,
+        trace=lambda *a: traced.append(a),
+    )
+    assert "wa.me" not in out
+    assert "equipo" in out
+    assert traced == []
+
+
+def test_empty_reply_on_curvas_without_model_asks_which_model():
+    from business.bot import CURVA_ASK_MODEL
+
+    provider = ScriptedProvider([AssistantMessage(text="")])
+    out = reply("Te agrego 3 curvas", [], OWNER, FakeRetriever(), make_generate("answer"),
+                provider=provider, conversation_id="c-curva")
+    assert out == CURVA_ASK_MODEL

@@ -72,6 +72,12 @@ def clarify_message() -> str:
     )
 
 
+HANDOFF_ALREADY_MESSAGE = (
+    "Ya le pasamos tu consulta a una persona del equipo y te va a responder por acá apenas pueda. "
+    "Mientras tanto, si querés, seguime preguntando otra cosa."
+)
+
+
 def handoff_message(owner_number: str, question: str, reason: str) -> str:
     return (
         f"Para esto {HANDOFF_MARKER}. Escribile directo acá y ya le llega tu consulta: "
