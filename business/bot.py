@@ -54,7 +54,7 @@ CURVA_PATTERN = re.compile(r"\bcurvas?\b", re.IGNORECASE)
 CLIENT_TEXT_TOOLS = {"consultar_stock", "listar_catalogo", "armar_borrador_pedido"}
 
 YES_PATTERN = re.compile(
-    r"^\W*(si|sí|dale|ok|okey|oka|confirmo|confirmar|confirmado|de acuerdo|listo)(\W+(confirmo|dale|gracias))?\W*$",
+    r"^\W*(si|sí|dale|ok|okey|oka|confirmo|confirmar|confirmado|de acuerdo|listo)(\W+(confirmo|confirmar|confirmado|dale|gracias))?\W*$",
     re.IGNORECASE,
 )
 NO_PATTERN = re.compile(r"^\W*(no|no gracias|cancelar|cancela|cancelalo|mejor no)\W*$", re.IGNORECASE)

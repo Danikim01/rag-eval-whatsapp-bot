@@ -1,0 +1,84 @@
+{
+  "mode": "solo",
+  "checks": [
+    {
+      "name": "solo_seed_draft",
+      "pass": true,
+      "detail": "id=1"
+    },
+    {
+      "name": "solo_yes_confirms",
+      "pass": true,
+      "detail": "pendiente"
+    },
+    {
+      "name": "solo_client_confirm_reply",
+      "pass": true,
+      "detail": "[('5491100000077', 'Listo, tu pedido quedó confirmado y cerrado definitivamente: ya está enviado a aprobación y no se le pueden agregar prendas. Si querés algo más, armamos un pedido nuevo. Te avisamos apenas lo revise una persona del equipo. 😊')]"
+    },
+    {
+      "name": "solo_owner_notified",
+      "pass": true,
+      "detail": "[('template', '5491125255035', 'borrador_pendiente', ['1', '+5491100000077', 'Remera Negro M x6', '6.000'], ['aprobar:1', 'rechazar:1'])]"
+    },
+    {
+      "name": "solo_owner_approve",
+      "pass": true,
+      "detail": "aprobado"
+    },
+    {
+      "name": "solo_owner_approve_ack",
+      "pass": true,
+      "detail": "[('5491125255035', 'Pedido 1 aprobado. Le avisé al cliente.')]"
+    },
+    {
+      "name": "solo_client_got_approval_notice",
+      "pass": true,
+      "detail": "[('template', '5491125255035', 'borrador_pendiente', ['1', '+5491100000077', 'Remera Negro M x6', '6.000'], ['aprobar:1', 'rechazar:1']), ('text', '5491100000077', '¡Buenas noticias! Confirmamos tu pedido N° 1.\\n\\nDetalle:\\n• Remera Negro\\n   M x6\\nUnidades: 6\\n\\nTotal: $6.000\\n\\nEn breve te escribimos por acá para coordinar el pago y el envío. ¡Gracias por tu compra!')]"
+    },
+    {
+      "name": "solo_media_text_only",
+      "pass": true,
+      "detail": "[('5491100000077', 'Por ahora solo puedo leer mensajes de texto. Escribime tu consulta, o si preferís hablar con una persona, escribile directo acá: https://wa.me/5491125255035')]"
+    },
+    {
+      "name": "solo_dedupe_message_id",
+      "pass": true,
+      "detail": "sent_delta=0"
+    }
+  ],
+  "problems": [],
+  "transcript": [
+    {
+      "who": "client:5491100000077",
+      "text": "sí",
+      "status": "200",
+      "out": "[('5491100000077', 'Listo, tu pedido quedó confirmado y cerrado definitivamente: ya está enviado a aprobación y no se le pueden agregar prendas. Si querés algo más, armamos un pedido nuevo. Te avisamos apenas lo revise una persona del equipo. 😊')]"
+    },
+    {
+      "who": "owner:5491125255035",
+      "text": "aprobar 1",
+      "status": "200",
+      "out": "[('5491125255035', 'Pedido 1 aprobado. Le avisé al cliente.')]"
+    },
+    {
+      "who": "media:5491100000077",
+      "text": "audio",
+      "status": "200",
+      "out": "[('5491100000077', 'Por ahora solo puedo leer mensajes de texto. Escribime tu consulta, o si preferís hablar con una persona, escribile directo acá: https://wa.me/5491125255035')]"
+    },
+    {
+      "who": "client:5491100000077",
+      "text": "hola",
+      "status": "200",
+      "out": "[('5491100000077', '¡Hola de nuevo! 😊 ¿En qué te ayudo?')]"
+    },
+    {
+      "who": "client:5491100000077",
+      "text": "hola",
+      "status": "200",
+      "out": "[]"
+    }
+  ],
+  "pass": true
+}
