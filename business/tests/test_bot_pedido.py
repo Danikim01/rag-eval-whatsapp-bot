@@ -58,7 +58,7 @@ def responder(texto, orders, provider=None, gen=generate, catalogo=None):
     ).texto)
 
 
-@pytest.mark.parametrize("texto", ["sí", "Si", "si!", "dale", "Confirmo", "ok", "Sí, confirmo"])
+@pytest.mark.parametrize("texto", ["sí", "Si", "si!", "dale", "Confirmo", "ok", "Sí, confirmo", "si, confirmar", "Sí, confirmar!", "dale, confirmar", "si confirmado"])
 def test_si_explicito_confirma_el_borrador(orders, borrador, texto):
     out = responder(texto, orders, gen=explode)
     assert orders.get(borrador.id).estado == "pendiente"

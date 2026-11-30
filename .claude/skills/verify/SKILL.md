@@ -33,7 +33,7 @@ State lives in `verify-evidence/run/` (gitignored).
 
 Read-only: process alive, Ollama reachable, handshake 200.
 
-## Drive
+## Drive (Ollama / RAG)
 
 ```
 PYTHONPATH=. .venv/bin/python .claude/skills/verify/scripts/drive.py
@@ -44,6 +44,22 @@ Journeys, in one conversation: greeting, price question, off-domain clarify, sec
 Each step POSTs a signed payload, waits for the outbox entry, asserts on the reply text.
 Exit code 0 means all PASS.
 Per-feature detail: `features/README.md`.
+
+## Duo (client + owner, no Ollama)
+
+In-process TestClient harness — orders, YES/NO confirm, owner aprobar/rechazar, media, dedupe, stock note. No Meta, no Ollama.
+
+```
+PYTHONPATH=. .venv/bin/python scripts/verify_duo.py --scenario solo \
+  --out .claude/skills/verify/evidence/duo-solo.json
+PYTHONPATH=. .venv/bin/python scripts/verify_duo.py --scenario edges \
+  --out .claude/skills/verify/evidence/duo-edges.json
+# pytest
+.venv/bin/pytest wabot/tests/test_verify_duo_scenarios.py -q
+```
+
+- **solo:** seed borrador → YES → owner notified → `aprobar N` → client notice; media; message-id dedupe
+- **edges:** YES variants (`si, confirmar`, …), double YES, cancel NO, reject typed/tap/sinmotivo, free-text rechazo_no, idempotent second aprobar, forged client button, concurrent owners, bad stock note, media owner, dup button id
 
 ## Evidence
 
