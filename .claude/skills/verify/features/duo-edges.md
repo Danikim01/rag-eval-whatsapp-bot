@@ -14,4 +14,4 @@ Seed borrador → client YES → pendiente + owner notice → `aprobar N` → cl
 
 ## edges
 
-YES pattern variants including `si, confirmar`; double YES; client NO cancel; typed reject + notify; reject tap → sinmotivo; free-text motivo + rechazo_no; second aprobar idempotent; forged client aprobar button ignored; concurrent two-owner race; bad stock (qty > units) still approves with owner note; owner media; duplicate button message id.
+YES pattern variants including `si, confirmar`; double YES; client NO cancel; typed reject + notify; reject tap → sinmotivo; free-text motivo + rechazo_no; second aprobar idempotent; forged client aprobar button ignored; concurrent two-owner race (**exact** `wins==1` and `dones==1`, no soft-pass); bad stock (qty > units) still approves with owner note; owner media; duplicate button message id.

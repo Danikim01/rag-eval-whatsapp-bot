@@ -38,3 +38,9 @@ def test_edges_scenario_passes(duo) -> None:
     assert "edge_media_owner" in names
     assert "edge_dup_button_id" in names
     assert "edge_concurrent_owners_approve" in names
+    by_name = {c["name"]: c for c in result["checks"]}
+    assert by_name["edge_concurrent_owners_approve"]["pass"]
+    concurrent = result["concurrent_owners"]
+    assert concurrent["wins"] == 1, concurrent
+    assert concurrent["dones"] == 1, concurrent
+    assert concurrent["estado"] == "aprobado", concurrent

@@ -487,36 +487,37 @@ def run_scenario_edges() -> dict[str, Any]:
             d9 = duo.seed_draft(CLIENTS[1])
             duo.client_text("sí", CLIENTS[1])
 
-            def approve_as(phone: str) -> str:
-                rows_local = duo.owner_text(f"aprobar {d9}", phone=phone)
-                return "\n".join(t for to, t in rows_local if to == phone)
+            before_out = {wa: len(duo.outbound_to(wa)) for wa in (OWNER, OWNER2)}
+
+            def approve_as(phone: str) -> None:
+                duo.owner_text(f"aprobar {d9}", phone=phone)
 
             with ThreadPoolExecutor(max_workers=2) as pool:
                 f1 = pool.submit(approve_as, OWNER)
                 f2 = pool.submit(approve_as, OWNER2)
-                r1, r2 = f1.result(), f2.result()
-            replies = [r1, r2]
-            wins = sum(1 for t in replies if "aprobado" in t.casefold() and "ya resuelto" not in t.casefold())
+                f1.result()
+                f2.result()
+            replies = [
+                "\n".join(duo.outbound_to(OWNER)[before_out[OWNER]:]),
+                "\n".join(duo.outbound_to(OWNER2)[before_out[OWNER2]:]),
+            ]
+            wins = sum(
+                1
+                for t in replies
+                if "aprobado" in t.casefold() and "ya resuelto" not in t.casefold()
+            )
             dones = sum(1 for t in replies if "ya resuelto" in t.casefold())
             estado = duo.orders.get(d9).estado
             ok = estado == "aprobado" and wins == 1 and dones == 1
-            if not ok and estado == "aprobado" and wins + dones >= 1:
-                check(
-                    checks,
-                    "edge_concurrent_owners_approve",
-                    True,
-                    f"soft wins={wins} dones={dones} replies={replies!r}",
-                )
-                notes.append(f"concurrent owners soft-pass: {replies!r}")
-            else:
-                check(
-                    checks,
-                    "edge_concurrent_owners_approve",
-                    ok,
-                    f"wins={wins} dones={dones} replies={replies!r}",
-                )
-                if not ok:
-                    problems.append(f"concurrent owners: {replies!r}")
+            check(
+                checks,
+                "edge_concurrent_owners_approve",
+                ok,
+                f"wins={wins} dones={dones} estado={estado} replies={replies!r}",
+            )
+            if not ok:
+                problems.append(f"concurrent owners: wins={wins} dones={dones} replies={replies!r}")
+            concurrent = {"wins": wins, "dones": dones, "estado": estado, "replies": replies}
 
             transcript = list(duo.transcript)
 
@@ -544,6 +545,7 @@ def run_scenario_edges() -> dict[str, Any]:
         "skipped": [],
         "notes": notes,
         "transcript": transcript,
+        "concurrent_owners": concurrent,
         "pass": not problems and all(c["pass"] for c in checks),
     }
 
