@@ -59,7 +59,7 @@ PYTHONPATH=. .venv/bin/python scripts/verify_duo.py --scenario edges \
 ```
 
 - **solo:** seed borrador → YES → owner notified → `aprobar N` → client notice; media; message-id dedupe
-- **edges:** YES variants (`si, confirmar`, …), double YES, cancel NO, reject typed/tap/sinmotivo, free-text rechazo_no, idempotent second aprobar, forged client button, concurrent owners, bad stock note, media owner, dup button id
+- **edges:** YES variants (`si, confirmar`, …), double YES, cancel NO, reject typed/tap/sinmotivo, free-text rechazo_no, idempotent second aprobar, forged client button, concurrent owners, bad stock note, media owner, dup button id, race double-YES, approve+reject race, empty/whitespace/garbage, reentry after reject, multi-client, zero stock, invalid SKU
 
 ## Evidence
 

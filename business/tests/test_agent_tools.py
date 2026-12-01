@@ -1,4 +1,3 @@
-import pytest
 
 from business.agent.tools_catalog import (
     build_buscar_info,
