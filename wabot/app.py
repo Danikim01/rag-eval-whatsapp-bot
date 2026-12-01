@@ -2,7 +2,6 @@ import asyncio
 import hashlib
 import hmac
 import json
-import os
 import logging
 import time
 from collections import defaultdict

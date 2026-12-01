@@ -17,10 +17,23 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "pytest",
+    "ruff>=0.17.6",
+]
 
 [tool.setuptools]
 packages = ["business", "business.agent", "business.catalogo", "wabot", "groundtruth"]
 
 [tool.pytest.ini_options]
 testpaths = ["business", "wabot"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = [".claude", "verify-evidence"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+ignore = ["F841"]

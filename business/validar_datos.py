@@ -6,7 +6,6 @@ import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from pydantic import ValidationError
 
 from business.catalogo.fotos import DatosInvalidos, parse_fotos_csv
 from business.catalogo.fuente import Variante

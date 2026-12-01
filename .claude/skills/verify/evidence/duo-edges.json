@@ -122,6 +122,66 @@
       "detail": "wins=1 dones=1 estado=aprobado replies=['Pedido 9 aprobado. Le avisé al cliente.', 'Pedido 9 ya resuelto (aprobado).']"
     },
     {
+      "name": "edge_race_double_yes_pendiente",
+      "pass": true,
+      "detail": "pendiente"
+    },
+    {
+      "name": "edge_race_double_yes_one_owner_notice",
+      "pass": true,
+      "detail": "before=9 after=10"
+    },
+    {
+      "name": "edge_concurrent_approve_reject",
+      "pass": true,
+      "detail": "wins=1 dones=1 estado=aprobado replies=['Pedido 11 aprobado. Le avisé al cliente.', 'Pedido 11 ya resuelto (aprobado).']"
+    },
+    {
+      "name": "edge_empty_message_ignored",
+      "pass": true,
+      "detail": "borrador"
+    },
+    {
+      "name": "edge_whitespace_no_confirm",
+      "pass": true,
+      "detail": "borrador"
+    },
+    {
+      "name": "edge_garbage_no_confirm",
+      "pass": true,
+      "detail": "borrador"
+    },
+    {
+      "name": "edge_reentry_reject_first",
+      "pass": true,
+      "detail": "rechazado"
+    },
+    {
+      "name": "edge_reentry_new_pendiente",
+      "pass": true,
+      "detail": "pendiente"
+    },
+    {
+      "name": "edge_reentry_after_reject",
+      "pass": true,
+      "detail": "new=aprobado old=rechazado"
+    },
+    {
+      "name": "edge_multi_client_pendiente:5491100000077",
+      "pass": true,
+      "detail": "pendiente"
+    },
+    {
+      "name": "edge_multi_client_pendiente:5491100000078",
+      "pass": true,
+      "detail": "pendiente"
+    },
+    {
+      "name": "edge_multi_client_both_approved",
+      "pass": true,
+      "detail": "{15: 'aprobado', 16: 'aprobado'}"
+    },
+    {
       "name": "edge_bad_stock_still_approves",
       "pass": true,
       "detail": "aprobado"
@@ -130,12 +190,32 @@
       "name": "edge_bad_stock_owner_note",
       "pass": true,
       "detail": "Pedido 1 aprobado. Le avisé al cliente. Stock actualizado salvo: Remera Negro M x6. Ajustalo a mano."
+    },
+    {
+      "name": "edge_zero_stock_still_approves",
+      "pass": true,
+      "detail": "aprobado"
+    },
+    {
+      "name": "edge_zero_stock_owner_note",
+      "pass": true,
+      "detail": "Pedido 1 aprobado. Le avisé al cliente. Stock actualizado salvo: Remera Negro M x6. Ajustalo a mano."
+    },
+    {
+      "name": "edge_invalid_sku_still_approves",
+      "pass": true,
+      "detail": "aprobado"
+    },
+    {
+      "name": "edge_invalid_sku_owner_note",
+      "pass": true,
+      "detail": "Pedido 1 aprobado. Le avisé al cliente. Stock actualizado salvo: NoExiste Rojo XL x1. Ajustalo a mano."
     }
   ],
   "problems": [],
   "skipped": [],
   "notes": [
-    "StubProvider + seeded drafts. Edges: YES variants, double confirm, cancel, owner reject paths, idempotent approve, forged button, concurrent owners, bad stock, media owner, duplicate button id."
+    "StubProvider + seeded drafts. Edges: YES variants, double confirm, cancel, owner reject paths, idempotent approve, forged button, concurrent owners, bad stock, media owner, duplicate button id, race double-YES, approve+reject race, empty/whitespace/garbage, zero stock, invalid SKU, reentry after reject, multi-client."
   ],
   "transcript": [
     {
@@ -268,7 +348,7 @@
       "who": "owner:5491125255035",
       "text": "aprobar 9",
       "status": "200",
-      "out": "[('5491125255035', 'Pedido 9 aprobado. Le avisé al cliente.'), ('5491100000099', 'Pedido 9 ya resuelto (aprobado).')]"
+      "out": "[('5491125255035', 'Pedido 9 aprobado. Le avisé al cliente.')]"
     },
     {
       "who": "owner:5491100000099",
@@ -283,10 +363,130 @@
       "out": "[('5491100000077', 'Listo, tu pedido quedó confirmado y cerrado definitivamente: ya está enviado a aprobación y no se le pueden agregar prendas. Si querés algo más, armamos un pedido nuevo. Te avisamos apenas lo revise una persona del equipo. 😊')]"
     },
     {
+      "who": "client:5491100000077",
+      "text": "sí",
+      "status": "200",
+      "out": "[('5491100000077', 'Listo, tu pedido quedó confirmado y cerrado definitivamente: ya está enviado a aprobación y no se le pueden agregar prendas. Si querés algo más, armamos un pedido nuevo. Te avisamos apenas lo revise una persona del equipo. 😊'), ('5491100000077', '(stub verify_duo) 😊')]"
+    },
+    {
+      "who": "client:5491100000079",
+      "text": "sí",
+      "status": "200",
+      "out": "[('5491100000079', 'Listo, tu pedido quedó confirmado y cerrado definitivamente: ya está enviado a aprobación y no se le pueden agregar prendas. Si querés algo más, armamos un pedido nuevo. Te avisamos apenas lo revise una persona del equipo. 😊')]"
+    },
+    {
+      "who": "owner:5491125255035",
+      "text": "aprobar 11",
+      "status": "200",
+      "out": "[('5491125255035', 'Pedido 11 aprobado. Le avisé al cliente.')]"
+    },
+    {
+      "who": "owner:5491100000099",
+      "text": "rechazar 11 sin stock",
+      "status": "200",
+      "out": "[('5491125255035', 'Pedido 11 aprobado. Le avisé al cliente.'), ('5491100000099', 'Pedido 11 ya resuelto (aprobado).')]"
+    },
+    {
+      "who": "client:5491100000077",
+      "text": "",
+      "status": "200",
+      "out": "[]"
+    },
+    {
+      "who": "client:5491100000077",
+      "text": "   ",
+      "status": "200",
+      "out": "[('5491100000077', '(stub verify_duo) 😊')]"
+    },
+    {
+      "who": "client:5491100000077",
+      "text": "@@@###xyz",
+      "status": "200",
+      "out": "[('5491100000077', '(stub verify_duo) 😊')]"
+    },
+    {
+      "who": "client:5491100000077",
+      "text": "sí",
+      "status": "200",
+      "out": "[('5491100000077', 'Listo, tu pedido quedó confirmado y cerrado definitivamente: ya está enviado a aprobación y no se le pueden agregar prendas. Si querés algo más, armamos un pedido nuevo. Te avisamos apenas lo revise una persona del equipo. 😊')]"
+    },
+    {
+      "who": "owner:5491125255035",
+      "text": "rechazar 13 fuera de temporada",
+      "status": "200",
+      "out": "[('5491125255035', 'Pedido 13 rechazado. Le avisé al cliente.')]"
+    },
+    {
+      "who": "client:5491100000077",
+      "text": "sí",
+      "status": "200",
+      "out": "[('5491100000077', 'Listo, tu pedido quedó confirmado y cerrado definitivamente: ya está enviado a aprobación y no se le pueden agregar prendas. Si querés algo más, armamos un pedido nuevo. Te avisamos apenas lo revise una persona del equipo. 😊')]"
+    },
+    {
+      "who": "owner:5491125255035",
+      "text": "aprobar 14",
+      "status": "200",
+      "out": "[('5491125255035', 'Pedido 14 aprobado. Le avisé al cliente.')]"
+    },
+    {
+      "who": "client:5491100000077",
+      "text": "sí",
+      "status": "200",
+      "out": "[('5491100000077', 'Listo, tu pedido quedó confirmado y cerrado definitivamente: ya está enviado a aprobación y no se le pueden agregar prendas. Si querés algo más, armamos un pedido nuevo. Te avisamos apenas lo revise una persona del equipo. 😊')]"
+    },
+    {
+      "who": "client:5491100000078",
+      "text": "sí",
+      "status": "200",
+      "out": "[('5491100000078', 'Listo, tu pedido quedó confirmado y cerrado definitivamente: ya está enviado a aprobación y no se le pueden agregar prendas. Si querés algo más, armamos un pedido nuevo. Te avisamos apenas lo revise una persona del equipo. 😊')]"
+    },
+    {
+      "who": "owner:5491125255035",
+      "text": "aprobar 15",
+      "status": "200",
+      "out": "[('5491125255035', 'Pedido 15 aprobado. Le avisé al cliente.')]"
+    },
+    {
+      "who": "owner:5491125255035",
+      "text": "aprobar 16",
+      "status": "200",
+      "out": "[('5491125255035', 'Pedido 16 aprobado. Le avisé al cliente.')]"
+    },
+    {
+      "who": "client:5491100000077",
+      "text": "sí",
+      "status": "200",
+      "out": "[('5491100000077', 'Listo, tu pedido quedó confirmado y cerrado definitivamente: ya está enviado a aprobación y no se le pueden agregar prendas. Si querés algo más, armamos un pedido nuevo. Te avisamos apenas lo revise una persona del equipo. 😊')]"
+    },
+    {
       "who": "owner:5491125255035",
       "text": "aprobar 1",
       "status": "200",
       "out": "[('5491125255035', 'Pedido 1 aprobado. Le avisé al cliente. Stock actualizado salvo: Remera Negro M x6. Ajustalo a mano.')]"
+    },
+    {
+      "who": "client:5491100000077",
+      "text": "sí",
+      "status": "200",
+      "out": "[('5491100000077', 'Listo, tu pedido quedó confirmado y cerrado definitivamente: ya está enviado a aprobación y no se le pueden agregar prendas. Si querés algo más, armamos un pedido nuevo. Te avisamos apenas lo revise una persona del equipo. 😊')]"
+    },
+    {
+      "who": "owner:5491125255035",
+      "text": "aprobar 1",
+      "status": "200",
+      "out": "[('5491125255035', 'Pedido 1 aprobado. Le avisé al cliente. Stock actualizado salvo: Remera Negro M x6. Ajustalo a mano.')]"
+    },
+    {
+      "who": "client:5491100000077",
+      "text": "sí",
+      "status": "200",
+      "out": "[('5491100000077', 'Listo, tu pedido quedó confirmado y cerrado definitivamente: ya está enviado a aprobación y no se le pueden agregar prendas. Si querés algo más, armamos un pedido nuevo. Te avisamos apenas lo revise una persona del equipo. 😊')]"
+    },
+    {
+      "who": "owner:5491125255035",
+      "text": "aprobar 1",
+      "status": "200",
+      "out": "[('5491125255035', 'Pedido 1 aprobado. Le avisé al cliente. Stock actualizado salvo: NoExiste Rojo XL x1. Ajustalo a mano.')]"
     }
   ],
   "concurrent_owners": {
@@ -296,6 +496,19 @@
     "replies": [
       "Pedido 9 aprobado. Le avisé al cliente.",
       "Pedido 9 ya resuelto (aprobado)."
+    ]
+  },
+  "race_double_yes": {
+    "estado": "pendiente",
+    "owner_notices_delta": 1
+  },
+  "concurrent_approve_reject": {
+    "wins": 1,
+    "dones": 1,
+    "estado": "aprobado",
+    "replies": [
+      "Pedido 11 aprobado. Le avisé al cliente.",
+      "Pedido 11 ya resuelto (aprobado)."
     ]
   },
   "pass": true

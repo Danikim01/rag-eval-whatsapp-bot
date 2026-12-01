@@ -134,7 +134,7 @@ class Duo:
         self.app = app_module.create_app(**kwargs)
         self.client = TestClient(self.app)
 
-    def __enter__(self) -> "Duo":
+    def __enter__(self) -> Duo:
         self.client.__enter__()
         return self
 
@@ -369,7 +369,8 @@ def run_scenario_edges() -> dict[str, Any]:
     notes = [
         "StubProvider + seeded drafts. Edges: YES variants, double confirm, cancel, "
         "owner reject paths, idempotent approve, forged button, concurrent owners, "
-        "bad stock, media owner, duplicate button id."
+        "bad stock, media owner, duplicate button id, race double-YES, approve+reject race, "
+        "empty/whitespace/garbage, zero stock, invalid SKU, reentry after reject, multi-client."
     ]
 
     yes_samples = ["sí", "si, confirmar", "Sí, confirmar!", "dale, confirmar", "si confirmado", "ok"]
@@ -519,6 +520,151 @@ def run_scenario_edges() -> dict[str, Any]:
                 problems.append(f"concurrent owners: wins={wins} dones={dones} replies={replies!r}")
             concurrent = {"wins": wins, "dones": dones, "estado": estado, "replies": replies}
 
+            # Race: two concurrent YES from the same client
+            d_race = duo.seed_draft(CLIENT)
+            notices_before = len([c for c in duo.owner_notices() if len(c) > 1 and c[1] == OWNER])
+
+            def yes_race() -> None:
+                duo.client_text("sí", CLIENT)
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                fy1 = pool.submit(yes_race)
+                fy2 = pool.submit(yes_race)
+                fy1.result()
+                fy2.result()
+            race_estado = duo.orders.get(d_race).estado
+            notices_after = [c for c in duo.owner_notices() if len(c) > 1 and c[1] == OWNER]
+            ok = race_estado == "pendiente"
+            check(checks, "edge_race_double_yes_pendiente", ok, race_estado)
+            if not ok:
+                problems.append(f"race double yes estado: {race_estado}")
+            ok = len(notices_after) == notices_before + 1
+            check(
+                checks,
+                "edge_race_double_yes_one_owner_notice",
+                ok,
+                f"before={notices_before} after={len(notices_after)}",
+            )
+            if not ok:
+                problems.append(
+                    f"race double yes notices: before={notices_before} after={len(notices_after)}"
+                )
+            race_double_yes = {
+                "estado": race_estado,
+                "owner_notices_delta": len(notices_after) - notices_before,
+            }
+
+            # Race: owner aprobar + rechazar nearly concurrent
+            d_ar = duo.seed_draft(CLIENTS[2])
+            duo.client_text("sí", CLIENTS[2])
+            before_ar = {wa: len(duo.outbound_to(wa)) for wa in (OWNER, OWNER2)}
+
+            def approve_reject(phone: str, text: str) -> None:
+                duo.owner_text(text, phone=phone)
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                fa = pool.submit(approve_reject, OWNER, f"aprobar {d_ar}")
+                fr = pool.submit(approve_reject, OWNER2, f"rechazar {d_ar} sin stock")
+                fa.result()
+                fr.result()
+            ar_replies = [
+                "\n".join(duo.outbound_to(OWNER)[before_ar[OWNER] :]),
+                "\n".join(duo.outbound_to(OWNER2)[before_ar[OWNER2] :]),
+            ]
+            ar_estado = duo.orders.get(d_ar).estado
+            ar_wins = sum(
+                1
+                for t in ar_replies
+                if ("aprobado" in t.casefold() or "rechazado" in t.casefold())
+                and "ya resuelto" not in t.casefold()
+            )
+            ar_dones = sum(1 for t in ar_replies if "ya resuelto" in t.casefold())
+            ok = ar_estado in ("aprobado", "rechazado") and ar_wins == 1 and ar_dones == 1
+            check(
+                checks,
+                "edge_concurrent_approve_reject",
+                ok,
+                f"wins={ar_wins} dones={ar_dones} estado={ar_estado} replies={ar_replies!r}",
+            )
+            if not ok:
+                problems.append(
+                    f"approve+reject race: wins={ar_wins} dones={ar_dones} "
+                    f"estado={ar_estado} replies={ar_replies!r}"
+                )
+            concurrent_approve_reject = {
+                "wins": ar_wins,
+                "dones": ar_dones,
+                "estado": ar_estado,
+                "replies": ar_replies,
+            }
+
+            # Empty / whitespace / garbage must not confirm a draft
+            d_noise = duo.seed_draft(CLIENT)
+            empty_rows = duo.client_text("", CLIENT)
+            ok = duo.orders.get(d_noise).estado == "borrador" and empty_rows == []
+            check(checks, "edge_empty_message_ignored", ok, duo.orders.get(d_noise).estado)
+            if not ok:
+                problems.append(f"empty message: rows={empty_rows!r}")
+
+            ws_rows = duo.client_text("   ", CLIENT)
+            ok = duo.orders.get(d_noise).estado == "borrador"
+            check(checks, "edge_whitespace_no_confirm", ok, duo.orders.get(d_noise).estado)
+            if not ok:
+                problems.append(f"whitespace confirm: {ws_rows!r}")
+
+            junk_rows = duo.client_text("@@@###xyz", CLIENT)
+            ok = duo.orders.get(d_noise).estado == "borrador"
+            check(checks, "edge_garbage_no_confirm", ok, duo.orders.get(d_noise).estado)
+            if not ok:
+                problems.append(f"garbage confirm: {junk_rows!r}")
+
+            # Reentry after reject: new draft can be confirmed and approved
+            d_rej = duo.seed_draft(CLIENT)
+            duo.client_text("sí", CLIENT)
+            duo.owner_text(f"rechazar {d_rej} fuera de temporada")
+            ok = duo.orders.get(d_rej).estado == "rechazado"
+            check(checks, "edge_reentry_reject_first", ok, duo.orders.get(d_rej).estado)
+            if not ok:
+                problems.append("reentry reject")
+            d_new = duo.seed_draft(CLIENT)
+            duo.client_text("sí", CLIENT)
+            ok = duo.orders.get(d_new).estado == "pendiente"
+            check(checks, "edge_reentry_new_pendiente", ok, duo.orders.get(d_new).estado)
+            if not ok:
+                problems.append("reentry new pendiente")
+            duo.owner_text(f"aprobar {d_new}")
+            ok = (
+                duo.orders.get(d_new).estado == "aprobado"
+                and duo.orders.get(d_rej).estado == "rechazado"
+            )
+            check(
+                checks,
+                "edge_reentry_after_reject",
+                ok,
+                f"new={duo.orders.get(d_new).estado} old={duo.orders.get(d_rej).estado}",
+            )
+            if not ok:
+                problems.append("reentry after reject approve")
+
+            # Multi-client: independent drafts without Meta
+            multi_ids = []
+            for phone in (CLIENT, CLIENTS[1]):
+                mid = duo.seed_draft(phone)
+                duo.client_text("sí", phone)
+                multi_ids.append((phone, mid))
+            for phone, mid in multi_ids:
+                ok = duo.orders.get(mid).estado == "pendiente"
+                check(checks, f"edge_multi_client_pendiente:{phone}", ok, duo.orders.get(mid).estado)
+                if not ok:
+                    problems.append(f"multi pendiente {phone}")
+            for phone, mid in multi_ids:
+                duo.owner_text(f"aprobar {mid}")
+            multi_states = {mid: duo.orders.get(mid).estado for _, mid in multi_ids}
+            ok = all(estado == "aprobado" for estado in multi_states.values())
+            check(checks, "edge_multi_client_both_approved", ok, repr(multi_states))
+            if not ok:
+                problems.append(f"multi approve: {multi_states!r}")
+
             transcript = list(duo.transcript)
 
     # Bad stock in a fresh Duo: qty 6 vs units 2 → approve + "a mano" note
@@ -538,6 +684,44 @@ def run_scenario_edges() -> dict[str, Any]:
                 problems.append(f"bad stock note: {joined!r}")
             transcript.extend(stock_duo.transcript)
 
+    # Zero stock units → still approves with faltante note
+    with tempfile.TemporaryDirectory(prefix="verify-duo-zero-stock-") as tmp:
+        with Duo(Path(tmp), stock_units=0) as zero_duo:
+            d_zero = zero_duo.seed_draft(CLIENT, cantidad=6)
+            zero_duo.client_text("sí", CLIENT)
+            rows = zero_duo.owner_text(f"aprobar {d_zero}")
+            ok = zero_duo.orders.get(d_zero).estado == "aprobado"
+            check(checks, "edge_zero_stock_still_approves", ok, zero_duo.orders.get(d_zero).estado)
+            if not ok:
+                problems.append("zero stock approve")
+            joined = "\n".join(t for _, t in rows)
+            ok = "a mano" in joined.casefold() or "salvo" in joined.casefold()
+            check(checks, "edge_zero_stock_owner_note", ok, joined)
+            if not ok:
+                problems.append(f"zero stock note: {joined!r}")
+            transcript.extend(zero_duo.transcript)
+
+    # Invalid SKU (not in catalog) → approve + faltante note
+    with tempfile.TemporaryDirectory(prefix="verify-duo-sku-") as tmp:
+        with Duo(Path(tmp), stock_units=10) as sku_duo:
+            d_sku = sku_duo.seed_draft(
+                CLIENT, modelo="NoExiste", color="Rojo", talle="XL", cantidad=1
+            )
+            sku_duo.client_text("sí", CLIENT)
+            rows = sku_duo.owner_text(f"aprobar {d_sku}")
+            ok = sku_duo.orders.get(d_sku).estado == "aprobado"
+            check(checks, "edge_invalid_sku_still_approves", ok, sku_duo.orders.get(d_sku).estado)
+            if not ok:
+                problems.append("invalid sku approve")
+            joined = "\n".join(t for _, t in rows)
+            ok = "noexiste" in joined.casefold() and (
+                "a mano" in joined.casefold() or "salvo" in joined.casefold()
+            )
+            check(checks, "edge_invalid_sku_owner_note", ok, joined)
+            if not ok:
+                problems.append(f"invalid sku note: {joined!r}")
+            transcript.extend(sku_duo.transcript)
+
     return {
         "mode": "edges",
         "checks": checks,
@@ -546,6 +730,8 @@ def run_scenario_edges() -> dict[str, Any]:
         "notes": notes,
         "transcript": transcript,
         "concurrent_owners": concurrent,
+        "race_double_yes": race_double_yes,
+        "concurrent_approve_reject": concurrent_approve_reject,
         "pass": not problems and all(c["pass"] for c in checks),
     }
 

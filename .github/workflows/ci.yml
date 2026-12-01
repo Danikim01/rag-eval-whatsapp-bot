@@ -1,0 +1,37 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync --frozen --group dev
+
+      - name: Ruff
+        run: uv run ruff check .
+
+      - name: Pytest
+        env:
+          PYTHONPATH: .
+        run: uv run pytest -q
+
+      - name: verify_duo solo
+        env:
+          PYTHONPATH: .
+        run: uv run python scripts/verify_duo.py --scenario solo --out .claude/skills/verify/evidence/duo-solo.json
+
+      - name: verify_duo edges
+        env:
+          PYTHONPATH: .
+        run: uv run python scripts/verify_duo.py --scenario edges --out .claude/skills/verify/evidence/duo-edges.json
